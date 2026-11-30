@@ -30,15 +30,16 @@ function economics(price, cost, settings) {
 async function officeStock(db) {
   const rows = await db.all(`SELECT p.id,
     COALESCE((SELECT SUM(qty) FROM product_receipts r WHERE r.product_id = p.id), 0)::bigint AS received,
-    COALESCE((SELECT SUM(qty) FROM hub_issues h WHERE h.product_id = p.id), 0)::bigint AS sent FROM products p`);
-  return new Map(rows.map((r) => [String(r.id), { received: Number(r.received), sent: Number(r.sent), left: Number(r.received) - Number(r.sent) }]));
+    COALESCE((SELECT SUM(qty) FROM hub_issues h WHERE h.product_id = p.id), 0)::bigint AS sent,
+    COALESCE((SELECT SUM(qty) FROM stock_damage d WHERE d.product_id = p.id AND d.kind = 'office'), 0)::bigint AS damaged FROM products p`);
+  return new Map(rows.map((r) => [String(r.id), { received: Number(r.received), sent: Number(r.sent), damaged: Number(r.damaged), left: Number(r.received) - Number(r.sent) - Number(r.damaged) }]));
 }
 
 async function list(db) {
   const settings = await getSettings(db);
   const rows = await db.all("SELECT * FROM products ORDER BY (status = 'active') DESC, lower(name)");
   const office = await officeStock(db);
-  return rows.map((p) => { const o = office.get(String(p.id)) || { received: 0, sent: 0, left: 0 }; return { ...p, ...economics(p.list_price, p.cost_price, settings), office_stock: o.left, received: o.received, sent: o.sent }; });
+  return rows.map((p) => { const o = office.get(String(p.id)) || { received: 0, sent: 0, left: 0 }; return { ...p, ...economics(p.list_price, p.cost_price, settings), office_stock: o.left, received: o.received, sent: o.sent, damaged: o.damaged || 0 }; });
 }
 
 const slToday = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -118,19 +119,49 @@ async function update(db, id, body, user) {
   } catch (err) { throw dupe(err); }
 }
 
-// Delete a product that was never used. Once it has been sent to a hub, given to a seller or sold it must stay in the history,
-// so it can only be made inactive. Stock the office received for it (and nothing else) goes with it.
-async function remove(db, id, user) {
+// What deleting a product would remove, so the warning can say it plainly: the stock in the office, in every hub and with the sellers, and the sales
+// and damaged records that carry the product.
+async function usage(db, id) {
   const p = await db.get("SELECT id, name FROM products WHERE id = ?", Number(id));
   if (!p) throw httpError(404, "Product not found");
-  await withUser(db, user, async (t) => {
-    for (const [table, what] of [["hub_issues", "sent to a hub"], ["stock_issues", "given to a seller"], ["sale_lines", "sold"]]) {
-      if (await t.get(`SELECT 1 AS x FROM ${table} WHERE product_id = ? LIMIT 1`, p.id)) throw httpError(409, `${p.name} has already been ${what}, so it cannot be deleted. Set it to Inactive instead.`);
-    }
-    await t.run("DELETE FROM product_receipts WHERE product_id = ?", p.id);
-    await t.run("DELETE FROM products WHERE id = ?", p.id);
-  }, { lockKey: "office-stock" });
-  return { deleted: true };
+  const n = async (sql, ...a) => Number((await db.get(sql, ...a)).n) || 0;
+  const office = (await officeStock(db)).get(String(p.id)) || { received: 0, sent: 0, damaged: 0, left: 0 };
+  const sent = await db.all(`SELECT h.code, h.name, SUM(i.qty) AS sent FROM hub_issues i JOIN hubs h ON h.code = i.hub WHERE i.product_id = ? GROUP BY h.code, h.name ORDER BY h.code`, p.id);
+  const given = await db.all(`SELECT s.hub, SUM(i.qty) AS n FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id WHERE i.product_id = ? GROUP BY s.hub`, p.id);
+  const soldBy = await db.all(`SELECT s.hub, SUM(l.qty) AS n FROM sale_lines l JOIN staff s ON s.employee_id = l.employee_id WHERE l.product_id = ? GROUP BY s.hub`, p.id);
+  const dmg = await db.all(`SELECT kind, hub, SUM(qty) AS n FROM stock_damage WHERE product_id = ? GROUP BY kind, hub`, p.id);
+  const givenBy = new Map(given.map((r) => [r.hub, Number(r.n)])), soldIn = new Map(soldBy.map((r) => [r.hub, Number(r.n)]));
+  const hubDamaged = new Map(dmg.filter((r) => r.kind === "hub").map((r) => [r.hub, Number(r.n)]));
+  const hubs = sent.map((h) => ({ code: h.code, name: h.name, sent: Number(h.sent), given: givenBy.get(h.code) || 0, sold: soldIn.get(h.code) || 0,
+    in_hub: Number(h.sent) - (givenBy.get(h.code) || 0) - (hubDamaged.get(h.code) || 0) }));
+  const out = {
+    product: p.name, office_left: Math.max(0, office.left), received: office.received,
+    hubs, sent_total: hubs.reduce((t, h) => t + h.sent, 0), hub_left: hubs.reduce((t, h) => t + Math.max(0, h.in_hub), 0),
+    given_to_sellers: given.reduce((t, r) => t + Number(r.n), 0), sale_lines: await n("SELECT COUNT(*) AS n FROM sale_lines WHERE product_id = ?", p.id),
+    sold_pieces: soldBy.reduce((t, r) => t + Number(r.n), 0), damaged: dmg.reduce((t, r) => t + Number(r.n), 0), week_counts: await n("SELECT COUNT(*) AS n FROM hub_week_counts WHERE product_id = ?", p.id),
+  };
+  out.used = out.sent_total > 0 || out.given_to_sellers > 0 || out.sale_lines > 0 || out.damaged > 0 || out.week_counts > 0;
+  return out;
+}
+
+// Delete a product. One that was never used goes at once (with the stock the office received). One that was already sent to a hub, given to a seller,
+// sold or marked damaged is deleted only with force: everything that carries it goes too (stock in the hubs and with the sellers, the product detail of
+// past sales, damaged records), because those figures cannot stand without the product. The daily sheet totals stay. A closed month cannot lose its history.
+async function remove(db, id, user, { force = false } = {}) {
+  const p = await db.get("SELECT id, name FROM products WHERE id = ?", Number(id));
+  if (!p) throw httpError(404, "Product not found");
+  const u = await usage(db, p.id);
+  if (u.used && !force) throw httpError(409, `${p.name} has already been sent to a hub, given to a seller, sold or marked damaged. Deleting it removes all of that stock and its sales detail. Confirm to delete it anyway, or set it to Inactive instead.`);
+  try {
+    await withUser(db, user, async (t) => {
+      for (const table of ["hub_week_counts", "stock_damage", "sale_lines", "stock_issues", "hub_issues", "product_receipts"]) await t.run(`DELETE FROM ${table} WHERE product_id = ?`, p.id);
+      await t.run("DELETE FROM products WHERE id = ?", p.id);
+    }, { lockKey: "office-stock" });
+  } catch (err) {
+    if (/finalized|locked/i.test(String(err.message))) throw httpError(409, `${p.name} has stock or sales in a month that is already closed, so it cannot be deleted. Set it to Inactive instead.`);
+    throw err;
+  }
+  return { deleted: true, removed: u };
 }
 
 // The company's profit for a month, from what was sold (the stock counts: sold × unit price) and the catalogue's cost prices.
@@ -154,4 +185,4 @@ async function profitReport(db, period) {
   return { period, workers_rate: share, rows, totals: { revenue: sum("revenue"), workers: sum("workers"), cost: sum("cost"), profit: sum("profit"), unmatched: rows.filter((r) => !r.matched).length } };
 }
 
-module.exports = { list, names, create, update, remove, profitReport, economics, officeStock, addStock, stockHistory, removeStock };
+module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock };

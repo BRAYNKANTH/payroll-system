@@ -1,7 +1,7 @@
 // Stock to hubs: the admin sends products to a particular hub. The hub's coacher then gives that stock out to the sellers (Morning stock).
 // The page is a short list of the hubs, each with what it holds in one line. Tap a hub to see its stock per product, the latest stock sent
 // to it (and take a mistake back), and the Send stock button.
-import { get, post, del } from "../api.js";
+import { get, post, put, del } from "../api.js";
 import { state } from "../app.js";
 import { $, $$, html, icon, toast, busy, drawer, confirmDialog, emptyState, badge, exportButtons } from "../ui.js";
 
@@ -54,15 +54,31 @@ export default {
             <span class="hp-left ${x.left > 0 && x.left <= LOW ? "low" : ""}"><b class="num">${n0(x.left)}</b><span class="muted">in the hub${x.left > 0 && x.left <= LOW ? " · low" : x.left === 0 ? " · out" : ""}</span></span></li>`)}</ul>
           ${h.recent.length ? html`<div class="mc-label" style="margin:16px 0 6px">Latest stock sent</div>
             <ul class="till-lines" role="list" style="margin:0">${h.recent.slice(0, 8).map((r) => html`<li><div class="tl-main"><b>${r.qty} × ${r.product}</b><span class="muted">${dayLabel(r.date)} · by ${r.by}${r.note ? ` · ${r.note}` : ""}</span></div><span></span>
-              <button type="button" class="btn sm" data-del="${r.id}" aria-label="Take back ${r.qty} ${r.product} sent to ${h.name}">Take back</button></li>`)}</ul>` : html`<p class="muted" style="margin-top:14px">Nothing has been sent to this hub yet.</p>`}
+              <span class="row" style="gap:6px"><button type="button" class="btn sm" data-edit="${r.id}" aria-label="Edit ${r.qty} ${r.product} sent to ${h.name}">Edit</button>
+              <button type="button" class="btn sm" data-del="${r.id}" aria-label="Take back ${r.qty} ${r.product} sent to ${h.name}">Take back</button></span></li>`)}</ul>` : html`<p class="muted" style="margin-top:14px">Nothing has been sent to this hub yet.</p>`}
         </div>`.toString(),
         foot: `<button class="btn" data-close>Close</button><button class="btn primary" id="hs-send" ${h.status !== "active" ? "disabled" : ""}>${icon("plus")} Send stock</button>`,
       });
       $("#hs-send", dr.panel).onclick = () => { dr.close(); sendStock(h); };
+      $$("[data-edit]", dr.panel).forEach((b) => (b.onclick = () => { const r = h.recent.find((x) => String(x.id) === b.dataset.edit); if (r) { dr.close(); editSent(h, r); } }));
       $$("[data-del]", dr.panel).forEach((b) => (b.onclick = async () => {
         if (!(await confirmDialog({ title: "Take this stock back?", message: "It is removed from the hub's stock. This only works while the coacher has not given it to sellers.", confirmText: "Take back", danger: true }))) return;
         await busy(b, async () => { await del(`/api/hub-stock/${b.dataset.del}`); toast("Stock taken back"); dr.close(); await this.render(ctx); });
       }));
+    };
+
+    // Correct a delivery: the pieces, the day or the note. The server keeps the stock right: not below what the hub already gave out, not above what the office holds.
+    const editSent = (h, r) => {
+      const dr = drawer({ title: `Edit stock sent to ${h.name}`,
+        body: `<p class="muted" style="margin:0 0 12px"><b>${r.product}</b>. Change the pieces if the wrong number was sent. The hub cannot be left with fewer than it already gave to sellers.</p>
+          <div class="field"><label for="se-qty">Pieces sent</label><input class="input" id="se-qty" inputmode="numeric" maxlength="6" value="${r.qty}"></div>
+          <div class="field"><label for="se-date">Day sent</label><input type="date" class="input" id="se-date" value="${r.date}" max="${new Date().toISOString().slice(0, 10)}"></div>
+          <div class="field"><label for="se-note">Note</label><input class="input" id="se-note" maxlength="200" value="${(r.note || "").replace(/"/g, "&quot;")}"></div>`,
+        foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="se-save">${icon("check")} Save</button>` });
+      $("#se-save", dr.panel).onclick = (e) => busy(e.currentTarget, async () => {
+        await put(`/api/hub-stock/${r.id}`, { qty: $("#se-qty", dr.panel).value.replace(/,/g, ""), date: $("#se-date", dr.panel).value, note: $("#se-note", dr.panel).value });
+        toast("Stock sent updated"); dr.close(); await this.render(ctx);
+      });
     };
 
     // Send stock: search a product, tap it, set how many. Only what the office holds can be sent.

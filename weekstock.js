@@ -1,8 +1,8 @@
 // The hub's weekly stock sheet (the branch Excel's "stock details"): for one week, Monday to Sunday, every product the hub and its sellers hold:
 //   opening   what was held when the week began   = everything the office sent the hub before the week - everything the sellers sold before it
 //   received  what the office sent the hub on each day of the week
-//   total     opening + received            sold  what the hub's sellers sold in the week
-//   expected  total - sold                  counted  what the coacher counted at the end of the week (typed in)
+//   total     opening + received            sold  what the hub's sellers sold in the week     damaged  pieces marked damaged (hub or sellers)
+//   expected  total - sold - damaged                  counted  what the coacher counted at the end of the week (typed in)
 //   missing   counted - expected (below zero = pieces missing), valued at the selling price
 const { withUser, httpError } = require("./db");
 const sales = require("./sales");
@@ -29,19 +29,21 @@ async function week(db, { hub, date }) {
   const soldBefore = by(await db.all("SELECT l.product_id, SUM(l.qty) AS n FROM sale_lines l JOIN staff s ON s.employee_id = l.employee_id WHERE s.hub = ? AND l.date < ? GROUP BY l.product_id", h.code, from));
   const recDay = new Map();
   for (const r of await db.all("SELECT product_id, date, SUM(qty) AS n FROM hub_issues WHERE hub = ? AND date >= ? AND date <= ? GROUP BY product_id, date", h.code, from, to)) recDay.set(`${r.product_id}|${r.date}`, num(r.n));
+  const damBefore = by(await db.all("SELECT product_id, SUM(qty) AS n FROM stock_damage WHERE hub = ? AND kind IN ('hub','seller') AND date < ? GROUP BY product_id", h.code, from));
+  const damWeek = by(await db.all("SELECT product_id, SUM(qty) AS n FROM stock_damage WHERE hub = ? AND kind IN ('hub','seller') AND date >= ? AND date <= ? GROUP BY product_id", h.code, from, to));
   const soldWeek = by(await db.all("SELECT l.product_id, SUM(l.qty) AS n FROM sale_lines l JOIN staff s ON s.employee_id = l.employee_id WHERE s.hub = ? AND l.date >= ? AND l.date <= ? GROUP BY l.product_id", h.code, from, to));
   const counts = new Map((await db.all("SELECT product_id, counted FROM hub_week_counts WHERE hub = ? AND week_start = ?", h.code, from)).map((r) => [String(r.product_id), num(r.counted)]));
   const rows = [];
   for (const p of products) {
     const k = String(p.id);
-    const opening = (recBefore.get(k) || 0) - (soldBefore.get(k) || 0);
+    const opening = (recBefore.get(k) || 0) - (soldBefore.get(k) || 0) - (damBefore.get(k) || 0);
     const received = days.map((d) => recDay.get(`${k}|${d}`) || 0);
     const receivedTotal = received.reduce((a, b) => a + b, 0);
-    const sold = soldWeek.get(k) || 0, counted = counts.has(k) ? counts.get(k) : null;
-    if (!opening && !receivedTotal && !sold && counted === null) continue; // a product that did not move and was not counted is not listed
-    const total = opening + receivedTotal, expected = total - sold, price = num(p.list_price);
+    const sold = soldWeek.get(k) || 0, damaged = damWeek.get(k) || 0, counted = counts.has(k) ? counts.get(k) : null;
+    if (!opening && !receivedTotal && !sold && !damaged && counted === null) continue; // a product that did not move and was not counted is not listed
+    const total = opening + receivedTotal, expected = total - sold - damaged, price = num(p.list_price);
     const missing = counted === null ? null : counted - expected;
-    rows.push({ id: Number(p.id), name: p.name, price, opening, received, received_total: receivedTotal, total, sold, expected, counted, missing, missing_value: missing === null ? null : missing * price });
+    rows.push({ id: Number(p.id), name: p.name, price, opening, received, received_total: receivedTotal, total, sold, damaged, expected, counted, missing, missing_value: missing === null ? null : missing * price });
   }
   const sum = (f) => rows.reduce((t, r) => t + (f(r) || 0), 0);
   return { hub: h.code, name: h.name, week_start: from, week_end: to, days, products: rows,

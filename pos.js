@@ -31,11 +31,15 @@ async function stockOf(db, employeeId, date) {
     FROM stock_issues WHERE employee_id = ? AND date <= ? GROUP BY product_id`, date, date, employeeId, date);
   const sold = await db.all(`SELECT product_id, SUM(CASE WHEN date = ? THEN qty ELSE 0 END) AS today, SUM(CASE WHEN date < ? THEN qty ELSE 0 END) AS before
     FROM sale_lines WHERE employee_id = ? AND date <= ? GROUP BY product_id`, date, date, employeeId, date);
+  // pieces of this seller's stock marked damaged (broken, expired) leave the stock like a sale, without any money
+  const broken = await db.all(`SELECT product_id, SUM(CASE WHEN date = ? THEN qty ELSE 0 END) AS today, SUM(CASE WHEN date < ? THEN qty ELSE 0 END) AS before
+    FROM stock_damage WHERE kind = 'seller' AND employee_id = ? AND date <= ? GROUP BY product_id`, date, date, employeeId, date);
   const out = new Map();
-  const slot = (id) => out.get(key(id)) || out.set(key(id), { product_id: Number(id), carried: 0, issued: 0, sold: 0, left: 0 }).get(key(id));
+  const slot = (id) => out.get(key(id)) || out.set(key(id), { product_id: Number(id), carried: 0, issued: 0, sold: 0, damaged: 0, left: 0 }).get(key(id));
   for (const r of issued) { const x = slot(r.product_id); x.carried += num(r.before); x.issued += num(r.today); }
   for (const r of sold) { const x = slot(r.product_id); x.carried -= num(r.before); x.sold += num(r.today); }
-  for (const x of out.values()) x.left = x.carried + x.issued - x.sold;
+  for (const r of broken) { const x = slot(r.product_id); x.carried -= num(r.before); x.damaged += num(r.today); }
+  for (const x of out.values()) x.left = x.carried + x.issued - x.sold - x.damaged;
   return out;
 }
 
@@ -289,11 +293,13 @@ async function takeBack(db, user, id, scopeHub) {
 async function poolOf(db, hub) {
   const got = await db.all("SELECT product_id, SUM(qty) AS n FROM hub_issues WHERE hub = ? GROUP BY product_id", hub);
   const out = await db.all("SELECT i.product_id, SUM(i.qty) AS n FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id WHERE s.hub = ? GROUP BY i.product_id", hub);
+  const broken = await db.all("SELECT product_id, SUM(qty) AS n FROM stock_damage WHERE kind = 'hub' AND hub = ? GROUP BY product_id", hub);
   const pool = new Map();
-  const slot = (id) => pool.get(key(id)) || pool.set(key(id), { product_id: Number(id), received: 0, given: 0, left: 0 }).get(key(id));
+  const slot = (id) => pool.get(key(id)) || pool.set(key(id), { product_id: Number(id), received: 0, given: 0, damaged: 0, left: 0 }).get(key(id));
   for (const r of got) slot(r.product_id).received += num(r.n);
   for (const r of out) slot(r.product_id).given += num(r.n);
-  for (const x of pool.values()) x.left = x.received - x.given;
+  for (const r of broken) slot(r.product_id).damaged += num(r.n);
+  for (const x of pool.values()) x.left = x.received - x.given - x.damaged;
   return pool;
 }
 
@@ -421,6 +427,30 @@ async function giveToHub(db, user, body) {
 }
 
 // Take back stock sent to a hub by mistake. Refused when the coacher has already given some of it to sellers.
+// Correct a delivery to a hub (the pieces, the day or the note), without taking it back and sending it again. The hub cannot end up holding
+// less than it has already given to sellers, and the office cannot send more than it holds.
+async function editHubIssue(db, user, id, body) {
+  const row = await db.get("SELECT id, date, hub, product_id, qty, note FROM hub_issues WHERE id = ?", Number(id));
+  if (!row) throw httpError(404, "That stock line was not found");
+  const n = body.qty === undefined ? row.qty : qty(body.qty);
+  const date = body.date ? String(body.date) : row.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw httpError(400, "date must be YYYY-MM-DD");
+  if (date > sales.today()) throw httpError(400, "You cannot date stock in the future");
+  const note = body.note === undefined ? row.note : String(body.note || "").trim().slice(0, 200) || null;
+  await withUser(db, user.username, async (t) => {
+    for (const d of new Set([row.date, date])) if (await svc.isFinalized(t, d.slice(0, 7))) throw httpError(409, "That month is closed");
+    const diff = n - row.qty;
+    if (diff < 0) {
+      const left = (await poolOf(t, row.hub)).get(key(row.product_id))?.left || 0;
+      if (left + diff < 0) throw httpError(409, `The hub has already given out or lost part of this stock: it can be lowered to ${row.qty - left} at the least`);
+    } else if (diff > 0) {
+      const office = (await require("./products").officeStock(t)).get(key(row.product_id))?.left || 0;
+      if (diff > office) throw httpError(409, `The office has only ${Math.max(0, office)} more to send. Add stock to the product first`);
+    }
+    await t.run("UPDATE hub_issues SET qty = ?, date = ?, note = ? WHERE id = ?", n, date, note, row.id);
+  }, { lockKey: "office-stock" });
+  return { id: row.id, qty: n, date, note };
+}
 async function takeFromHub(db, user, id) {
   const row = await db.get("SELECT id, date, hub, product_id, qty FROM hub_issues WHERE id = ?", Number(id));
   if (!row) throw httpError(404, "That stock line was not found");
@@ -544,4 +574,4 @@ async function removeBillLine(db, user, id) {
   return billState(db, user, { employee_id: line.employee_id, date: line.date, hub: line.hub });
 }
 
-module.exports = { billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub };
+module.exports = { editHubIssue, billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub };

@@ -158,7 +158,7 @@ test("an unused product can be deleted with its office stock; a sold or sent one
   const d = await setup();
   const a = await products.create(d, { name: "Unused", list_price: 500, cost_price: 200 }, "admin");
   await products.addStock(d, a.id, { qty: 10 }, "admin");
-  assert.deepEqual(await products.remove(d, a.id, "admin"), { deleted: true });
+  assert.equal((await products.remove(d, a.id, "admin")).deleted, true);
   assert.equal((await products.list(d)).length, 0);
   const b = await products.create(d, { name: "Sent", list_price: 500, cost_price: 200 }, "admin");
   await products.addStock(d, b.id, { qty: 10 }, "admin");

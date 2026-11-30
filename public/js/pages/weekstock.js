@@ -45,11 +45,11 @@ export default {
       </div>
       ${w.products.length ? html`<div class="card"><div class="table-wrap" tabindex="-1"><table class="table sheet" id="ws-table">
         <caption class="sr-only">Weekly stock for ${w.name}, ${w.week_start} to ${end}</caption>
-        <thead><tr><th scope="col">Product</th><th scope="col" class="r">Opening</th>${DAY.map((d, i) => html`<th scope="col" class="r" title="${w.days[i]}">${d}</th>`)}<th scope="col" class="r">Total</th><th scope="col" class="r">Sold</th><th scope="col" class="r">Should be here</th><th scope="col" class="r">Counted</th><th scope="col" class="r">Missing</th><th scope="col" class="r">Value</th></tr></thead>
+        <thead><tr><th scope="col">Product</th><th scope="col" class="r">Opening</th>${DAY.map((d, i) => html`<th scope="col" class="r" title="${w.days[i]}">${d}</th>`)}<th scope="col" class="r">Total</th><th scope="col" class="r">Sold</th><th scope="col" class="r">Damaged</th><th scope="col" class="r">Should be here</th><th scope="col" class="r">Counted</th><th scope="col" class="r">Missing</th><th scope="col" class="r">Value</th></tr></thead>
         <tbody>${w.products.map((p) => html`<tr data-pid="${p.id}">
           <th scope="row" class="name"><b>${p.name}</b><div class="faint text-sm fw-400">Rs ${money(p.price)}</div></th>
           <td class="r">${p.opening}</td>${p.received.map((n) => html`<td class="r">${n || "—"}</td>`)}
-          <td class="r">${p.total}</td><td class="r">${p.sold}</td><td class="r"><b>${p.expected}</b></td>
+          <td class="r">${p.total}</td><td class="r">${p.sold}</td><td class="r">${p.damaged || "—"}</td><td class="r"><b>${p.expected}</b></td>
           <td class="r">${editable ? html`<input class="ws-count" data-pid="${p.id}" data-was="${p.counted ?? ""}" inputmode="numeric" maxlength="7" value="${p.counted ?? ""}" aria-label="Counted pieces of ${p.name}">` : (p.counted ?? "—")}</td>
           <td class="r ${p.missing < 0 ? "neg" : ""}" data-miss>${p.missing === null ? "—" : p.missing}</td>
           <td class="r ${p.missing_value < 0 ? "neg" : ""}" data-val>${p.missing_value === null ? "—" : money(p.missing_value)}</td></tr>`)}</tbody></table></div></div>

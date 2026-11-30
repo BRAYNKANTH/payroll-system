@@ -17,6 +17,7 @@ const cashbook = require("./cashbook");
 const payments = require("./payments");
 const weekstock = require("./weekstock");
 const productimport = require("./productimport");
+const damage = require("./damage");
 const pos = require("./pos");
 const team = require("./team");
 const exporter = require("./export");
@@ -34,7 +35,7 @@ const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe
 // Stock is managed only by a hub's own coacher: returns that hub, or refuses (the office and everyone else only look).
 const coacherOnly = (user) => { if (!user.hub) throw svc.httpError(403, "Stock is managed by each hub's coacher"); return user.hub; };
 const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'";
-const BACKUP_TABLES = ["settings", "hubs", "users", "staff", "daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "loan_repayments", "products", "product_receipts", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "audit_log"];
+const BACKUP_TABLES = ["settings", "hubs", "users", "staff", "daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "loan_repayments", "products", "product_receipts", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "audit_log"];
 
 // Text answers are sent gzip-compressed when the browser accepts it (a 500 KB list becomes about 50 KB). Vercel and most hosts compress for us,
 // so this is skipped there; it matters on a plain Node host. Files that are already compressed (PDF, Excel, images, fonts) are left alone.
@@ -200,6 +201,13 @@ function createHandler(dbReady) {
       .then((r) => (auth.can(user, "read") ? r : withoutSold(r)))],
     ["POST", /^\/api\/hub-stock$/, "manage_products", ({ user, body }) => pos.giveToHub(database, user, body)],
     ["DELETE", /^\/api\/hub-stock\/(\d+)$/, "manage_products", ({ user, m }) => pos.takeFromHub(database, user, m[1])],
+    // Correct a delivery to a hub (pieces, day, note) without taking it back and sending it again.
+    ["PUT", /^\/api\/hub-stock\/(\d+)$/, "manage_products", ({ user, m, body }) => pos.editHubIssue(database, user, m[1], body)],
+    // Damaged stock: the admin records the office's, the hub's coacher records a hub's and a seller's.
+    ["GET", /^\/api\/damaged$/, ["read", "stock"], ({ user, q }) => damage.list(database, user, { period: q.get("period") || undefined, hub: q.get("hub") || undefined })],
+    ["GET", /^\/api\/damaged\/held$/, ["stock", "manage_products"], ({ user, q }) => damage.held(database, user, { kind: q.get("kind"), employee_id: q.get("employee_id") || undefined, date: q.get("date") || undefined })],
+    ["POST", /^\/api\/damaged$/, ["stock", "manage_products"], ({ user, body }) => damage.record(database, user, body)],
+    ["DELETE", /^\/api\/damaged\/(\d+)$/, ["stock", "manage_products"], ({ user, m }) => damage.remove(database, user, m[1])],
     ["GET", /^\/api\/stock-issues$/, "stock", ({ user, q }) => pos.morning(database, { date: q.get("date") || undefined, hub: user.hub || q.get("hub") || undefined })
       .then((r) => (auth.can(user, "read") ? r : withoutSold(r)))],
     // Stock is managed only by the hub's own coacher: giving it out, taking it back and counting it. The office sends stock to hubs and looks at the rest.
@@ -306,7 +314,8 @@ function createHandler(dbReady) {
     ["POST", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ user, body, m }) => products.addStock(database, m[1], body, user.username)],
     ["DELETE", /^\/api\/product-stock\/(\d+)$/, "manage_products", ({ user, m }) => products.removeStock(database, m[1], user.username)],
     ["PUT", /^\/api\/products\/(\d+)$/, "manage_products", ({ user, body, m }) => products.update(database, m[1], body, user.username)],
-    ["DELETE", /^\/api\/products\/(\d+)$/, "manage_products", ({ user, m }) => products.remove(database, m[1], user.username)],
+    ["GET", /^\/api\/products\/(\d+)\/usage$/, "manage_products", ({ m }) => products.usage(database, m[1])],
+    ["DELETE", /^\/api\/products\/(\d+)$/, "manage_products", ({ user, m, q }) => products.remove(database, m[1], user.username, { force: q.get("force") === "1" })],
     ["GET", /^\/api\/reports\/product-profit$/, "manage_products", ({ q }) => products.profitReport(database, q.get("period"))],
     ["POST", /^\/api\/staff\/([\w.-]+)\/leave$/, ["manage_staff", "manage_team"], ({ user, body, m }) => people.leave(database, m[1], body, user.username, user.hub)],
     ["POST", /^\/api\/staff\/([\w.-]+)\/rehire$/, ["manage_staff", "manage_team"], ({ user, body, m }) => people.rehire(database, m[1], body, user.username, user.hub)],

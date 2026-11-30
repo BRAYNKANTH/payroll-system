@@ -55,8 +55,22 @@ export default {
 
     // Deleting asks first. The server refuses a product that was already sent to a hub, given to a seller or sold; make it Inactive instead.
     const remove = async (p, after) => {
-      if (!(await confirmDialog({ title: `Delete ${p.name}?`, message: `${p.name} will be removed from the product list${p.office_stock ? ` with its ${p.office_stock} pieces in the office` : ""}. This cannot be undone. A product that was already sent to a hub or sold cannot be deleted; set it to Inactive instead.`, confirmText: "Delete", danger: true }))) return;
-      await del(`/api/products/${p.id}`);
+      const u = await get(`/api/products/${p.id}/usage`);
+      if (!u.used) {
+        if (!(await confirmDialog({ title: `Delete ${p.name}?`, message: `${esc(p.name)} will be removed from the product list${u.office_left ? ` with its ${u.office_left} pieces in the office` : ""}. This cannot be undone.`, confirmText: "Delete", danger: true }))) return;
+        await del(`/api/products/${p.id}`);
+      } else {
+        // In use: say exactly what goes, and make the admin type the name before it is removed.
+        const li = (t) => `<li>${t}</li>`;
+        const parts = [u.office_left ? li(`<b>${u.office_left}</b> pieces in the office`) : "", ...u.hubs.map((h) => li(`<b>${esc(h.name || h.code)}</b>: ${h.sent} sent, ${h.in_hub} still in the hub, ${h.given} given to sellers`)),
+          u.sale_lines ? li(`<b>${u.sale_lines}</b> sales lines (${u.sold_pieces} pieces sold) listed by product`) : "", u.damaged ? li(`<b>${u.damaged}</b> damaged pieces recorded`) : "", u.week_counts ? li(`<b>${u.week_counts}</b> weekly stock counts`) : ""].join("");
+        const typed = await confirmDialog({ title: `Delete ${p.name} and its stock?`, danger: true, confirmText: "Delete everything",
+          message: `<b>Warning:</b> ${esc(p.name)} has stock data. If you delete it, <b>all of its stock data in every hub will be gone</b> and this cannot be undone:<ul style="margin:8px 0 8px 18px">${parts}</ul>The daily sheet totals of sellers stay. To keep the history, set the product to Inactive instead.`,
+          input: { label: `Type the product name (${p.name}) to confirm`, required: true } });
+        if (!typed) return;
+        if (typed.trim().toLowerCase() !== p.name.trim().toLowerCase()) { toast("The name did not match, so nothing was deleted", "warn"); return; }
+        await del(`/api/products/${p.id}?force=1`);
+      }
       toast(`${p.name} deleted`);
       after?.();
       await reload();

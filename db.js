@@ -398,6 +398,24 @@ CREATE TABLE IF NOT EXISTS hub_week_counts (
   UNIQUE (hub, week_start, product_id)
 );
 
+-- Damaged stock: pieces that are broken, expired or leaked are taken out of a stock, with the reason. kind says whose stock it was taken from:
+-- 'office' (what the office holds), 'hub' (what a hub holds, not yet given out) or 'seller' (what a seller holds). Valued at the product's purchase price.
+CREATE TABLE IF NOT EXISTS stock_damage (
+  id          bigserial PRIMARY KEY,
+  date        text NOT NULL ${DATE_CHECK("date")},
+  kind        text NOT NULL CHECK (kind IN ('office','hub','seller')),
+  hub         text REFERENCES hubs(code),
+  employee_id text REFERENCES staff(employee_id),
+  product_id  bigint NOT NULL REFERENCES products(id),
+  qty         integer NOT NULL CHECK (qty > 0),
+  reason      text NOT NULL,
+  note        text,
+  created_by  text NOT NULL,
+  created_at  text NOT NULL DEFAULT ${NOW}
+);
+CREATE INDEX IF NOT EXISTS stock_damage_product ON stock_damage (product_id, kind);
+CREATE INDEX IF NOT EXISTS stock_damage_hub_date ON stock_damage (hub, date);
+
 -- Supervisors get the food allowance only when more than 24 days are worked (it was 21): move existing supervisors and the saved position defaults.
 UPDATE staff SET food_min_days = 25 WHERE staff_level = 'supervisor' AND food_min_days = 21;
 UPDATE settings SET value = replace(value, '"food_min_days":21', '"food_min_days":25') WHERE key = 'position_defaults';
@@ -582,6 +600,7 @@ const AUDITED = {
   cash_book_entries: { key: "id", period: "date" },
   salary_payments: { key: "id", period: null },
   hub_week_counts: { key: "id", period: "week_start" },
+  stock_damage: { key: "id", period: "date" },
   product_receipts: { key: "id", period: "date" },
   sale_lines:  { key: "id", period: "date" },
 };

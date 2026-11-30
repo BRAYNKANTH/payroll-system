@@ -348,6 +348,13 @@ const REPORTS = {
 
 // ---- the hub's cash book, the weekly stock sheet and the salary payments (the pages that had no Excel or PDF button)
 Object.assign(REPORTS, {
+  // Damaged stock of a month: what, where, why and what it cost at the purchase price.
+  damaged: async ({ db, period, hub, canPay, username }) => {
+    const d = await require("./damage").list(db, { hub: hub || undefined, username }, { period, hub: hub || undefined });
+    return { title: "Damaged stock", subtitle: monthLabel(period),
+      columns: [C("Date"), C("Where"), C("Hub"), C("Seller"), C("Product"), C("Pieces", "int", true), C("Reason"), C("Cost at purchase price", "money", true), C("Note"), C("Recorded by")],
+      rows: d.entries.map((e) => [e.date, e.kind === "office" ? "Office" : e.kind === "hub" ? "Hub stock" : "Seller's stock", e.hub_name || "", e.seller_name || "", e.product, e.qty, e.reason, e.cost, e.note || "", e.by]) };
+  },
   // One hub, one month, day by day. With no hub: every hub's cash in hand for the month.
   cashbook: async ({ db, period, hub }) => {
     const cb = require("./cashbook");
@@ -373,12 +380,12 @@ Object.assign(REPORTS, {
   },
   // The weekly stock sheet of one hub for the week the date is in.
   "week-stock": async ({ db, hub, q }) => {
-    const cols = (extra = []) => [C("Product"), C("Selling price", "money"), C("Opening", "int"), ...["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => C(d, "int")), C("Total", "int"), C("Sold", "int", true), C("Should be here", "int"), C("Counted", "int"), C("Missing", "int"), C("Value", "money", true)];
+    const cols = (extra = []) => [C("Product"), C("Selling price", "money"), C("Opening", "int"), ...["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => C(d, "int")), C("Total", "int"), C("Sold", "int", true), C("Damaged", "int", true), C("Should be here", "int"), C("Counted", "int"), C("Missing", "int"), C("Value", "money", true)];
     if (!hub) return { title: "Weekly stock", subtitle: "Choose a hub to download its weekly stock sheet", columns: cols(), rows: [] };
     const w = await require("./weekstock").week(db, { hub, date: q.get("date") || undefined });
     return { title: `Weekly stock - ${w.name}`, subtitle: `${w.week_start} to ${w.week_end}`,
-      columns: [C("Product"), C("Selling price", "money"), C("Opening", "int"), ...["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => C(d, "int")), C("Total", "int"), C("Sold", "int", true), C("Should be here", "int"), C("Counted", "int"), C("Missing", "int"), C("Value", "money", true)],
-      rows: w.products.map((p) => [p.name, p.price, p.opening, ...p.received, p.total, p.sold, p.expected, p.counted === null ? "" : p.counted, p.missing === null ? "" : p.missing, p.missing_value === null ? "" : p.missing_value]) };
+      columns: cols(),
+      rows: w.products.map((p) => [p.name, p.price, p.opening, ...p.received, p.total, p.sold, p.damaged, p.expected, p.counted === null ? "" : p.counted, p.missing === null ? "" : p.missing, p.missing_value === null ? "" : p.missing_value]) };
   },
   // What was paid against each month's salary.
   "salary-payments": async ({ db, period, hub }) => ({ title: "Salary payments", subtitle: monthLabel(period), pay: true,
@@ -403,7 +410,7 @@ async function make(db, name, format, { can, hub, period, query, username }) {
   if (model.perm && !can(model.perm)) throw httpError(403, "Your role cannot see this report");
   const company = (await getSettings(db)).company_name || "";
   const data = format === "xlsx" ? renderXlsx(model) : renderPdf(model, { company });
-  const slug = name + (/^(daily|live|weekly|register|commission|stock|branch-stock|hub-summary|product-profit|sales|handovers|stock-given|hub-supply|cashbook|gave-less|salary-payments)$/.test(name) ? "-" + per : "");
+  const slug = name + (/^(daily|live|weekly|register|commission|stock|branch-stock|hub-summary|product-profit|sales|handovers|stock-given|hub-supply|cashbook|gave-less|salary-payments|damaged)$/.test(name) ? "-" + per : "");
   return { data, type: TYPES[format], filename: `${slug}.${format}` };
 }
 
