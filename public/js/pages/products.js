@@ -28,7 +28,7 @@ export default {
     el.innerHTML = html`
       <div class="page-head">
         <div><h1>Products</h1><p>What the company sells. Of every sale the workers get ${workers} (${pct(s.seller, 0)} to the seller, ${pct(s.manager, 0)} to their manager). The company keeps the rest, and the purchase price comes out of that.</p></div>
-        <div class="actions">${exportButtons("products")}<button class="btn" id="import">${icon("upload")} Import from Excel</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div>
+        <div class="actions">${exportButtons("products")}<button class="btn" id="deleted-products">Deleted products</button><button class="btn" id="import">${icon("upload")} Import from Excel</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div>
       </div>
       <div class="card"><div class="card-body flush" id="list"></div></div>`;
 
@@ -65,15 +65,28 @@ export default {
         const parts = [u.office_left ? li(`<b>${u.office_left}</b> pieces in the office`) : "", ...u.hubs.map((h) => li(`<b>${esc(h.name || h.code)}</b>: ${h.sent} sent, ${h.in_hub} still in the hub, ${h.given} given to sellers`)),
           u.sale_lines ? li(`<b>${u.sale_lines}</b> sales lines (${u.sold_pieces} pieces sold) listed by product`) : "", u.damaged ? li(`<b>${u.damaged}</b> damaged pieces recorded`) : "", u.week_counts ? li(`<b>${u.week_counts}</b> weekly stock counts`) : ""].join("");
         const typed = await confirmDialog({ title: `Delete ${p.name} and its stock?`, danger: true, confirmText: "Delete everything",
-          message: `<b>Warning:</b> ${esc(p.name)} has stock data. If you delete it, <b>all of its stock data in every hub will be gone</b> and this cannot be undone:<ul style="margin:8px 0 8px 18px">${parts}</ul>The daily sheet totals of sellers stay. To keep the history, set the product to Inactive instead.`,
+          message: `<b>Warning:</b> ${esc(p.name)} has stock data. If you delete it, <b>all of its stock data in every hub will be removed</b> (a saved copy stays in <b>Deleted products</b> so the admin can restore it):<ul style="margin:8px 0 8px 18px">${parts}</ul>The daily sheet totals of sellers stay. To keep the history, set the product to Inactive instead.`,
           input: { label: `Type the product name (${p.name}) to confirm`, required: true } });
         if (!typed) return;
         if (typed.trim().toLowerCase() !== p.name.trim().toLowerCase()) { toast("The name did not match, so nothing was deleted", "warn"); return; }
         await del(`/api/products/${p.id}?force=1`);
+        toast(`${p.name} deleted. It can be restored from Deleted products.`);
       }
       toast(`${p.name} deleted`);
       after?.();
       await reload();
+    };
+    // A product deleted together with its stock is kept whole: it can be restored with every stock and sales row it had.
+    $("#deleted-products").onclick = async () => {
+      const rows = await get("/api/deleted-products");
+      const dr = drawer({ title: "Deleted products", body: rows.length ? `<p class="muted" style="margin:0 0 12px">A product deleted with its stock is kept. Restore brings back the product and all its stock and sales detail.</p>
+        <ul class="till-lines" role="list" style="margin:0">${rows.map((r) => `<li><div class="tl-main"><b>${esc(r.name)}</b><span class="muted">Deleted ${esc(r.deleted_at.slice(0, 10))} by ${esc(r.deleted_by)}${r.restored_at ? " · restored " + esc(r.restored_at.slice(0, 10)) : ""}</span></div><span></span>
+          ${r.restored_at ? "" : `<button type="button" class="btn sm" data-restore-product="${r.id}">Restore</button>`}</li>`).join("")}</ul>`
+        : `<p class="muted">No products have been deleted with their stock.</p>`, foot: `<button class="btn" data-close>Close</button>` });
+      dr.panel.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-restore-product]"); if (!b) return;
+        busy(b, async () => { const r = await post(`/api/deleted-products/${b.dataset.restoreProduct}/restore`); toast(`${r.name} restored with its stock and sales`); dr.close(); await reload(); });
+      });
     };
     $("#list").addEventListener("click", (e) => {
       const a = e.target.closest("[data-add-stock]"), x = e.target.closest("[data-del-product]");

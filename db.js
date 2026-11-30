@@ -385,6 +385,26 @@ CREATE TABLE IF NOT EXISTS salary_payments (
 CREATE INDEX IF NOT EXISTS salary_payments_period ON salary_payments (period, employee_id);
 
 -- The weekly stock sheet: the pieces the coacher counted for a product at the end of a week (the week starts on a Monday).
+-- A product deleted together with its stock is kept whole (the product and every stock and sales row that went with it) so it can be restored.
+CREATE TABLE IF NOT EXISTS deleted_products (
+  id          bigserial PRIMARY KEY,
+  product_id  bigint NOT NULL,
+  name        text NOT NULL,
+  snapshot    text NOT NULL,
+  deleted_by  text NOT NULL,
+  deleted_at  text NOT NULL DEFAULT ${NOW},
+  restored_at text,
+  restored_by text
+);
+-- Full copies of the data, made before risky actions and once a day. The latest few are kept.
+CREATE TABLE IF NOT EXISTS auto_backups (
+  id         bigserial PRIMARY KEY,
+  created_at text NOT NULL DEFAULT ${NOW},
+  reason     text NOT NULL,
+  created_by text NOT NULL,
+  data       text NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS hub_week_counts (
   id         bigserial PRIMARY KEY,
   hub        text NOT NULL REFERENCES hubs(code),
@@ -782,4 +802,4 @@ async function getSettings(db) {
   return Object.fromEntries((await db.all("SELECT key, value FROM settings")).map((r) => [r.key, r.value]));
 }
 
-module.exports = { open, withUser, logEvent, requestContext, getSettings, DEFAULT_SETTINGS, SCHEMA_VERSION, httpError };
+module.exports = { open, withUser, logEvent, requestContext, getSettings, DEFAULT_SETTINGS, SCHEMA_VERSION, httpError, AUDITED };

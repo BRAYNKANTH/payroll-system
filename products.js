@@ -176,8 +176,10 @@ async function remove(db, id, user, { force = false } = {}) {
   if (!p) throw httpError(404, "Product not found");
   const u = await usage(db, p.id);
   if (u.used && !force) throw httpError(409, `${p.name} has already been sent to a hub, given to a seller, sold or marked damaged. Deleting it removes all of that stock and its sales detail. Confirm to delete it anyway, or set it to Inactive instead.`);
+  if (u.used) await require("./recovery").autoBackup(db, `Before deleting ${p.name} with its stock`, user);
   try {
     await withUser(db, user, async (t) => {
+      if (u.used) await require("./recovery").keepProduct(t, p, user); // kept whole, so it can be restored
       for (const table of ["hub_week_counts", "stock_damage", "sale_lines", "stock_issues", "hub_issues", "product_receipts"]) await t.run(`DELETE FROM ${table} WHERE product_id = ?`, p.id);
       await t.run("DELETE FROM products WHERE id = ?", p.id);
     }, { lockKey: "office-stock" });
@@ -185,7 +187,7 @@ async function remove(db, id, user, { force = false } = {}) {
     if (/finalized|locked/i.test(String(err.message))) throw httpError(409, `${p.name} has stock or sales in a month that is already closed, so it cannot be deleted. Set it to Inactive instead.`);
     throw err;
   }
-  return { deleted: true, removed: u };
+  return { deleted: true, removed: u, restorable: !!u.used };
 }
 
 // The company's profit for a month, from what was sold (the stock counts: sold × unit price) and the catalogue's cost prices.

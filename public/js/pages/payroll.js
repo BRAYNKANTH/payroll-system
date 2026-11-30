@@ -36,6 +36,7 @@ export default {
           ${calculated ? exportButtons("register", { period: p }) : ""}
           ${badge(data.status)}
           ${can("finalize") && !scopeHub() && calculated && !finalized ? html`<button class="btn primary" id="close-month">${icon("lock")} Close month</button>` : ""}
+          ${can("finalize") && !scopeHub() && finalized ? html`<button class="btn" id="reopen-month">${icon("refresh")} Reopen month</button>` : ""}
           ${can("run_payroll") && calculated && unpaidN ? html`<button class="btn ${finalized ? "primary" : ""}" id="pay-all">${icon("check")} Mark as paid</button>` : ""}
           ${can("run_payroll") && !finalized ? html`<button class="btn ${calculated ? "" : "primary"}" id="run">${icon("refresh")} ${calculated ? "Update salary figures" : "Work out salaries"}</button>` : ""}
         </div>
@@ -141,7 +142,7 @@ export default {
           <li>Salaries are worked out once more from the latest sheets.</li>
           <li>The daily, stock and allowance entries for ${month} are <b>locked</b>. They cannot be changed afterwards.</li>
           <li>Sellers can then open their payslips.</li></ul>
-          <p style="margin:12px 0 0"><b>This cannot be undone here.</b></p>`,
+          <p style="margin:12px 0 0">Closing is meant to be final. If a mistake is found later, the admin can reopen the month, with a reason that is kept.</p>`,
         confirmText: `Close ${month}`, danger: true,
       });
       if (!ok) return;
@@ -152,6 +153,15 @@ export default {
         refreshPending();
         this.render(ctx);
       });
+    });
+    // Reopen a closed month to correct it. A copy of the data is made first, and the reason is kept in the audit trail.
+    $("#reopen-month")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const reason = await confirmDialog({ title: `Reopen ${monthName(p)}?`, danger: true, confirmText: "Reopen month",
+        message: `The sheets of ${monthName(p)} can be changed again and the payslips are no longer final. A backup is made first. Close the month again when the corrections are done.`,
+        input: { label: "Why is it being reopened?", placeholder: "For example: a wrong sale was entered for D5", required: true } });
+      if (!reason) return;
+      await busy(btn, async () => { await post(`/api/payroll/${p}/reopen`, { reason }); toast(`${monthName(p)} is open again`, "ok"); refreshPending(); this.render(ctx); });
     });
     // Mark as paid: everyone who still has something to pay (the amounts left), by cash, cheque or bank, on a date.
     $("#pay-all")?.addEventListener("click", () => {

@@ -1,4 +1,4 @@
-import { get, put } from "../api.js";
+import { get, put, post } from "../api.js";
 import { state } from "../app.js";
 import { $, $$, html, icon, toast, busy, LEVELS, isManagerLevel, positionDefaults } from "../ui.js";
 import { isPhone, sectionScreens, stackTable } from "../phone.js";
@@ -67,12 +67,22 @@ export default {
         <div class="row" style="justify-content:flex-end"><button class="btn primary" id="save">${icon("check")} Save settings</button></div>
       </form>
       <div class="card mt-4"><div class="card-head"><div><h2>Backup</h2><div class="sub">Download every record (staff, sheets, payroll, audit trail) as one file. Passwords are not included.</div></div>
-        <button class="btn" id="backup">${icon("download")} Download backup</button></div><div class="card-body muted">Neon also keeps its own point-in-time history of the database. Download a copy here after each month is finalized and keep it somewhere safe.</div></div>`;
+        <button class="btn" id="backup">${icon("download")} Download backup</button></div><div class="card-body muted">Neon also keeps its own point-in-time history of the database. Download a copy here after each month is finalized and keep it somewhere safe.</div>
+      <div class="card-body"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><b>Automatic backups</b><button class="btn sm" id="backup-now">Back up now</button></div>
+        <p class="muted" style="margin:0 0 8px">A copy is made automatically once a day and before closing or reopening a month or deleting a product with its stock. The latest ten are kept.</p><ul class="till-lines" role="list" id="auto-backups" style="margin:0"></ul></div></div>`;
     if (isPhone()) {
       stackTable($("#pd"));
       const sections = [...el.querySelectorAll("#sf > .card, #sf ~ .card")].map((c) => ({ el: c, title: c.querySelector("h2, h3")?.textContent.trim() || "Section", sub: c.querySelector(".sub")?.textContent.trim() || "" }));
       sectionScreens({ container: el, sections, saveRow: $("#save").closest(".row"), noun: "Settings" });
     }
+    // Backups kept inside the database: made before closing a month, reopening one or deleting a product with its stock, and once a day.
+    const drawBackups = async () => {
+      const list = await get("/api/auto-backups");
+      $("#auto-backups").innerHTML = list.length ? list.map((b) => `<li><span><b>${b.reason}</b> <span class="muted">${b.created_at.slice(0, 16).replace("T", " ")} UTC · ${(b.size / 1048576).toFixed(1)} MB</span></span><a class="btn sm" href="/api/auto-backups/${b.id}/download" download>Download</a></li>`).join("")
+        : `<li class="muted">No automatic backups yet.</li>`;
+    };
+    drawBackups();
+    $("#backup-now").onclick = (e) => busy(e.currentTarget, async () => { await post("/api/auto-backups"); toast("Backup made"); await drawBackups(); });
     $("#backup").onclick = (e) => busy(e.currentTarget, async () => {
       const res = await fetch("/api/backup", { credentials: "same-origin" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Backup failed");

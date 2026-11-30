@@ -35,7 +35,7 @@ const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe
 // Stock is managed only by a hub's own coacher: returns that hub, or refuses (the office and everyone else only look).
 const coacherOnly = (user) => { if (!user.hub) throw svc.httpError(403, "Stock is managed by each hub's coacher"); return user.hub; };
 const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'";
-const BACKUP_TABLES = ["settings", "hubs", "users", "staff", "daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "loan_repayments", "products", "product_receipts", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "audit_log"];
+const recovery = require("./recovery");
 
 // Text answers are sent gzip-compressed when the browser accepts it (a 500 KB list becomes about 50 KB). Vercel and most hosts compress for us,
 // so this is skipped there; it matters on a plain Node host. Files that are already compressed (PDF, Excel, images, fonts) are left alone.
@@ -246,13 +246,19 @@ function createHandler(dbReady) {
     ["GET", /^\/api\/settings$/, ["read", "read_team"], async ({ user }) => visibleSettings(user, await db.getSettings(database))],
     ["PUT", /^\/api\/settings$/, "settings", ({ user, body }) => svc.updateSettings(database, body, user.username)],
     ["GET", /^\/api\/backup$/, "settings", async ({ user }) => {
-      const out = { exported_at: new Date().toISOString(), exported_by: user.username, schema: db.SCHEMA_VERSION, tables: {} };
-      for (const t of BACKUP_TABLES) {
-        out.tables[t] = (await database.all(`SELECT * FROM ${t}`)).map((r) => (t === "users" ? { ...r, password_hash: undefined } : r));
-      }
+      const out = await recovery.exportAll(database, { withAudit: true, by: user.username });
       await db.logEvent(database, { user: user.username, table: "backup", key: out.exported_at, action: "download" });
       return { download: JSON.stringify(out), filename: `payroll-backup-${out.exported_at.slice(0, 10)}.json`, type: "application/json; charset=utf-8" };
     }],
+
+    // Getting back from a mistake: put a record back from the audit trail, restore a deleted product, and the backups kept in the database.
+    ["POST", /^\/api\/audit\/(\d+)\/restore$/, "settings", ({ user, m }) => recovery.restore(database, user, m[1])],
+    ["GET", /^\/api\/deleted-products$/, "manage_products", () => recovery.deletedProducts(database)],
+    ["POST", /^\/api\/deleted-products\/(\d+)\/restore$/, "manage_products", ({ user, m }) => recovery.restoreProduct(database, user, m[1])],
+    ["GET", /^\/api\/auto-backups$/, "settings", () => recovery.listBackups(database)],
+    ["POST", /^\/api\/auto-backups$/, "settings", ({ user }) => recovery.autoBackup(database, "Backup made on request", user.username)],
+    ["GET", /^\/api\/auto-backups\/(\d+)\/download$/, "settings", ({ user, m }) => recovery.getBackup(database, m[1])],
+    ["POST", /^\/api\/payroll\/(\d{4}-\d{2})\/reopen$/, "finalize", ({ m, user, body }) => svc.reopenPeriod(database, m[1], user.username, body.reason)],
 
     ["GET", /^\/api\/(hubs|staff)$/, ["read", "read_team"], ({ user, m, q }) =>
       svc.listEntries(database, m[1], { period: q.get("period") || undefined, employee_id: q.get("employee_id") || undefined,
@@ -463,6 +469,9 @@ if (require.main === module) {
     createServer(database).listen(PORT, HOST, async () => {
       console.log(`Payroll running at http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}  (database: ${/^postgres/.test(target || "") ? "Postgres" : target || "data/pglite"})`);
       if (!(await auth.hasUsers(database))) console.log("No users yet — open the page to create the first admin account.");
+      // One automatic backup a day, kept inside the database (the latest ten).
+      const daily = () => recovery.dailyBackup(database).catch((e) => console.error("backup:", e.message));
+      daily(); setInterval(daily, 3600e3).unref();
     });
   }).catch((err) => { console.error("Could not open the database:", err.message); process.exit(1); });
 }

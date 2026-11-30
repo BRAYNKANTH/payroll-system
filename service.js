@@ -796,6 +796,7 @@ async function finalizePeriod(db, period, user) {
   // A day a seller entered must be approved by the hub's coacher (or the admin) before its money is made final.
   const unapproved = await db.get("SELECT COUNT(*) AS n FROM daily_log WHERE source = 'portal' AND confirmed_by IS NULL AND date >= ? AND date < ?", ...monthBounds(period));
   if (Number(unapproved.n) > 0) throw httpError(409, `${unapproved.n} day${Number(unapproved.n) > 1 ? "s" : ""} entered by sellers ${Number(unapproved.n) > 1 ? "are" : "is"} not approved yet. The coacher must approve ${Number(unapproved.n) > 1 ? "them" : "it"} (Live sales) before the month can be closed.`);
+  await require("./recovery").autoBackup(db, `Before closing ${period}`, user);
   await runPeriod(db, period, user); // always finalize fresh numbers
   await withUser(db, user, async (t) => {
     const blocking = await t.all(`SELECT employee_id, status FROM pay_period_summary WHERE period = ? AND status IN ('pending_review','rejected')
@@ -805,6 +806,22 @@ async function finalizePeriod(db, period, user) {
     }
     await t.run(`UPDATE periods SET status = 'finalized', finalized_by = ?, finalized_at = ${NOW} WHERE period = ?`, user, period);
     await t.run(`INSERT INTO audit_log (table_name, row_key, action, changed_by) VALUES ('periods', ?, 'finalize', ?)`, period, user);
+  }, { lockKey: "period:" + period });
+  return getPeriod(db, period);
+}
+
+// Open a closed month again to correct it. The latest closed month first; a reason is kept in the audit trail, and a backup is made before.
+async function reopenPeriod(db, period, user, reason) {
+  assertPeriod(period);
+  const why = String(reason || "").trim().slice(0, 300);
+  if (why.length < 3) throw httpError(400, "Say why the month is being reopened");
+  if (!(await isFinalized(db, period))) throw httpError(409, `${period} is not closed`);
+  const later = await db.get("SELECT period FROM periods WHERE status = 'finalized' AND period > ? ORDER BY period LIMIT 1", period);
+  if (later) throw httpError(409, `Reopen ${later.period} first: months are reopened latest first`);
+  await require("./recovery").autoBackup(db, `Before reopening ${period}`, user);
+  await withUser(db, user, async (t) => {
+    await t.run("UPDATE periods SET status = 'open', finalized_by = NULL, finalized_at = NULL WHERE period = ?", period);
+    await t.run("INSERT INTO audit_log (table_name, row_key, action, changed_by, new_value) VALUES ('periods', ?, 'reopen', ?, ?)", period, user, JSON.stringify({ reason: why }));
   }, { lockKey: "period:" + period });
   return getPeriod(db, period);
 }
@@ -1166,7 +1183,7 @@ async function listPeriods(db) {
 module.exports = {
   weeklyView,
   ENTITIES, listEntries, createEntry, updateEntry, deleteEntry, bulkUpsert,
-  runPeriod, getPeriod, getPeriodRow, review, finalizePeriod, auditLog, auditSearch, updateSettings, isFinalized, httpError, assertPeriod,
+  runPeriod, getPeriod, getPeriodRow, review, finalizePeriod, reopenPeriod, auditLog, auditSearch, updateSettings, isFinalized, httpError, assertPeriod,
   PAY_FIELDS, HIDDEN_FIELDS, LOCKED_FIELDS, withoutPayFields, withoutLockedFields, stripStaffLog, ACCESS_TABLES, listDocuments, addDocument, getDocument, deleteDocument, LEVEL_RANK, LEVEL_NAME, MANAGER_LEVELS,
   dashboard, employeeProfile, balancesReport, stockReport, commissionReport, reviewQueue, listPeriods, shiftPeriod,
 };

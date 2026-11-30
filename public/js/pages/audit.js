@@ -1,8 +1,8 @@
-import { get, qs } from "../api.js";
+import { get, post, qs } from "../api.js";
 import { can } from "../app.js";
 import { PRESETS, rangeOf } from "../range.js";
 import { wireFilters, filterCount } from "../foldfilters.js";
-import { readQuery, writeQuery, exportButtons, $, html, raw, esc, icon, dataTable, dateTime, downloadCsv, titleCase } from "../ui.js";
+import { readQuery, writeQuery, exportButtons, confirmDialog, toast, busy, $, $$, html, raw, esc, icon, dataTable, dateTime, downloadCsv, titleCase } from "../ui.js";
 
 const MONEY = new Set(["business_amount", "settled_amount", "settle_up_minus", "personal_minus", "business_total", "rent", "hub_fee", "security_cost",
   "personal_draw", "unit_price", "shortfall_value", "amount", "basic_pay", "target", "food_per_day"]);
@@ -54,6 +54,10 @@ const TABLES = [["", "Everything"], ["daily_log", "Daily sheet"], ["weekly_log",
 const ACTIONS = [["", "Any action"], ["create", "Added"], ["update", "Changed"], ["delete", "Deleted"], ["upload", "Uploaded"], ["login", "Signed in"], ["login_failed", "Sign-in failed"], ["logout", "Signed out"],
   ["export", "Downloaded"], ["view", "Opened"], ["approve", "Approved"], ["reject", "Rejected"], ["finalize", "Finalized"], ["password_change", "Password changed"], ["denied", "Refused"]];
 const ACCESS = new Set(["session", "export", "view", "backup"]);
+// A deleted or changed record of these kinds can be put back to what the trail saved (the admin does it).
+const RESTORABLE = new Set(["daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "products", "stock_issues", "hub_issues", "cash_handovers", "cash_book_entries",
+  "salary_payments", "hub_week_counts", "stock_damage", "product_receipts", "sale_lines", "staff", "hubs"]);
+const canRestore = (a) => can("settings") && RESTORABLE.has(a.table_name) && (a.action === "delete" || a.action === "update") && !!a.old_value;
 let f = { table: "", action: "", user: "", from: "", to: "", key: "" };
 const AUDIT_BLANK = { table: "", action: "", user: "", from: "", to: "", key: "" };
 
@@ -64,7 +68,7 @@ export default {
     readQuery(f); writeQuery(f, AUDIT_BLANK);
     el.innerHTML = html`
       <div class="page-head">
-        <div><h1>Audit trail</h1><p>Who signed in, added, changed, uploaded, downloaded or opened what, when, and from where. Nothing here can be edited or deleted.${can("manage_users") ? "" : " You see your own actions" + (can("view_pay") ? "" : ", without pay") + "."}</p></div>
+        <div><h1>Audit trail</h1><p>Who signed in, added, changed, uploaded, downloaded or opened what, when, and from where. Nothing here can be edited or deleted. The admin can put back a deleted or changed record.${can("manage_users") ? "" : " You see your own actions" + (can("view_pay") ? "" : ", without pay") + "."}</p></div>
         <div class="actions"><span id="xaudit"></span><button class="btn" id="csv">${icon("download")} CSV</button></div>
       </div>
       <div class="card">
@@ -99,11 +103,19 @@ export default {
           { key: "table_name", label: "Area", render: (a) => (TABLES.find(([v]) => v === a.table_name)?.[1] || a.table_name) },
           { key: "row_key", label: "Record", render: (a) => html`<span class="mono">${a.row_key}</span>` },
           { key: "action", label: "Action", render: (a) => html`<span class="badge plain ${BAD.has(a.action) ? "red" : GOOD.has(a.action) ? "green" : ""}">${titleCase(a.action.replace(/_/g, " "))}</span>` },
-          { key: "diff", label: "What", render: auditDiff },
+          { key: "diff", label: "What", render: (a) => html`${auditDiff(a)}${canRestore(a) ? html`<div style="margin-top:6px"><button type="button" class="btn sm" data-restore="${a.id}">${a.action === "delete" ? "Put back" : "Set back to this"}</button></div>` : ""}` },
           { key: "ip", label: "From", render: (a) => (a.ip ? html`<span class="mono">${a.ip}</span><div class="faint text-sm">${device(a.agent)}</div>` : html`<span class="faint">—</span>`) },
         ],
       }).toString();
     };
+    $("#list").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-restore]"); if (!b) return;
+      const a = rows.find((r) => String(r.id) === b.dataset.restore); if (!a) return;
+      const text = a.action === "delete" ? "The deleted record is put back as it was. The pieces, amounts and links it had come back with it."
+        : "The record is set back to the values it had before this change. Anything changed since then is replaced.";
+      if (!(await confirmDialog({ title: a.action === "delete" ? "Put this record back?" : "Set this record back?", message: text, confirmText: a.action === "delete" ? "Put back" : "Set back" }))) return;
+      await busy(b, async () => { await post(`/api/audit/${a.id}/restore`); toast("Done. The record is back as it was."); await load(); });
+    });
     // Quick dates: Today, Yesterday, This week, This month, Last month fill the From and To boxes and filter.
     $("#ap").onclick = (e) => {
       const b = e.target.closest("[data-p]");
