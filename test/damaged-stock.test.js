@@ -151,3 +151,16 @@ test("an unused product still goes at once, and a product with sales in a closed
   assert.ok(await d.get("SELECT 1 AS x FROM products WHERE id = ?", shine), "still there");
   assert.equal((await products.usage(d, vim)).used, true, "vim was sent to a hub");
 });
+
+test("an office stock line can be edited, but not below what the office already sent or lost", async () => {
+  const { d, shine } = await setup();
+  const rec = await d.get("SELECT id FROM product_receipts WHERE product_id = ? LIMIT 1", shine);
+  const r = await products.editStock(d, rec.id, { qty: 1500, note: "Corrected" }, "admin");
+  assert.equal(r.office_stock, 1300);
+  assert.equal((await d.get("SELECT note FROM product_receipts WHERE id = ?", rec.id)).note, "Corrected");
+  await assert.rejects(() => products.editStock(d, rec.id, { qty: 199 }, "admin"), /at the least/);
+  assert.equal((await products.editStock(d, rec.id, { qty: 200 }, "admin")).office_stock, 0);
+  await assert.rejects(() => products.editStock(d, rec.id, { qty: 0 }, "admin"), /whole number/);
+  await assert.rejects(() => products.editStock(d, rec.id, { date: "2999-01-01" }, "admin"), /future/);
+  await assert.rejects(() => products.editStock(d, 99999, { qty: 5 }, "admin"), /not found/);
+});

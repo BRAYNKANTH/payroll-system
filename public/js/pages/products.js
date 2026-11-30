@@ -1,6 +1,6 @@
 import { get, post, put, del } from "../api.js";
 import { state } from "../app.js";
-import { exportButtons, confirmDialog, esc, $, html, icon, money, badge, toast, busy, drawer, dataTable, emptyState, pct, parseAmount } from "../ui.js";
+import { exportButtons, confirmDialog, esc, $, html, icon, money, badge, toast, busy, drawer, modal, dataTable, emptyState, pct, parseAmount } from "../ui.js";
 
 // Of every sale the workers get a share (seller + manager, 45% at first); the company keeps the rest, and the purchase price comes out of that.
 const slToday = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -145,6 +145,7 @@ export default {
           const h = await get(`/api/products/${p.id}/stock`);
           $("#os-left", d.panel).textContent = h.left;
           $("#os-list", d.panel).innerHTML = h.receipts.length ? h.receipts.map((r) => html`<li><span><b>+${r.qty}</b> · ${dateText(r.date)}${r.note ? html` · <span class="muted">${r.note}</span>` : ""}</span>
+            <button type="button" class="btn sm" data-ed="${r.id}" data-qty="${r.qty}" data-date="${r.date}" data-note="${(r.note || "").replace(/"/g, "&quot;")}" aria-label="Edit ${r.qty} added on ${dateText(r.date)}">Edit</button>
             <button type="button" class="mc-x" data-rm="${r.id}" aria-label="Remove ${r.qty} added on ${dateText(r.date)}">${icon("x")}</button></li>`).join("") : `<li class="muted">Nothing added yet.</li>`;
         };
         drawStock();
@@ -160,6 +161,18 @@ export default {
         });
         $("#os-add", d.panel).onclick = add;
         $("#os-qty", d.panel).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+        $("#os-list", d.panel).addEventListener("click", (e) => {
+          const b = e.target.closest("[data-ed]"); if (!b) return;
+          const m = modal({ title: "Edit stock line", body: `<p class="muted" style="margin:0 0 12px">Change the pieces if the wrong number was added. The office cannot be left with fewer than it already sent to hubs.</p>
+            <div class="field"><label for="es-qty">Pieces added</label><input class="input" id="es-qty" inputmode="numeric" maxlength="7" value="${b.dataset.qty}"></div>
+            <div class="field"><label for="es-date">Day</label><input type="date" class="input" id="es-date" value="${b.dataset.date}" max="${new Date().toISOString().slice(0, 10)}"></div>
+            <div class="field"><label for="es-note">Note</label><input class="input" id="es-note" maxlength="200" value="${b.dataset.note}"></div>`,
+            foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="es-save">${icon("check")} Save</button>` });
+          $("#es-save", m.panel).onclick = (ev) => busy(ev.currentTarget, async () => {
+            await put(`/api/product-stock/${b.dataset.ed}`, { qty: $("#es-qty", m.panel).value, date: $("#es-date", m.panel).value, note: $("#es-note", m.panel).value });
+            toast("Stock line updated"); m.close(); await drawStock(); await reload();
+          });
+        });
         $("#os-list", d.panel).onclick = (e) => busy(e.target.closest("[data-rm]") || e.target, async () => {
           const b = e.target.closest("[data-rm]"); if (!b) return;
           await del(`/api/product-stock/${b.dataset.rm}`);

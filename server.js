@@ -312,6 +312,7 @@ function createHandler(dbReady) {
     ["POST", /^\/api\/products$/, "manage_products", ({ user, body }) => products.create(database, body, user.username)],
     ["GET", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ m }) => products.stockHistory(database, m[1])],
     ["POST", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ user, body, m }) => products.addStock(database, m[1], body, user.username)],
+    ["PUT", /^\/api\/product-stock\/(\d+)$/, "manage_products", ({ user, body, m }) => products.editStock(database, m[1], body, user.username)],
     ["DELETE", /^\/api\/product-stock\/(\d+)$/, "manage_products", ({ user, m }) => products.removeStock(database, m[1], user.username)],
     ["PUT", /^\/api\/products\/(\d+)$/, "manage_products", ({ user, body, m }) => products.update(database, m[1], body, user.username)],
     ["GET", /^\/api\/products\/(\d+)\/usage$/, "manage_products", ({ m }) => products.usage(database, m[1])],

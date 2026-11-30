@@ -81,6 +81,30 @@ async function removeStock(db, rid, user) {
   return { deleted: true };
 }
 
+// Correct a stock line: the pieces, the day or the note. The office cannot be left with fewer pieces than it already sent to hubs or marked damaged.
+async function editStock(db, rid, body, user) {
+  const r = await db.get("SELECT id, product_id, qty, date, note FROM product_receipts WHERE id = ?", Number(rid));
+  if (!r) throw httpError(404, "That stock line was not found");
+  const qty = body.qty === undefined ? r.qty : Number(String(body.qty).replace(/,/g, ""));
+  if (!Number.isInteger(qty) || qty < 1 || qty > 1000000) throw httpError(400, "Enter how many pieces were added, as a whole number");
+  const date = body.date ? String(body.date) : r.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw httpError(400, "The date must look like 2026-11-18");
+  if (date > slToday()) throw httpError(400, "You cannot date stock in the future");
+  const note = body.note === undefined ? r.note : String(body.note || "").trim().slice(0, 200) || null;
+  try {
+    await withUser(db, user, async (t) => {
+      const left = (await officeStock(t)).get(String(r.product_id))?.left || 0;
+      if (left - r.qty + qty < 0) throw httpError(409, `The office has already sent or lost some of this stock, so it cannot be lowered to ${qty}. It can go down to ${Math.max(1, r.qty - left)} at the least`);
+      await t.run("UPDATE product_receipts SET qty = ?, date = ?, note = ? WHERE id = ?", qty, date, note, r.id);
+    }, { lockKey: "office-stock" });
+  } catch (e) {
+    if (/finalized|locked|closed/i.test(String(e.message)) && !e.status) throw httpError(409, "That stock line is in a month that is already closed, so it cannot be changed");
+    throw e;
+  }
+  const o = (await officeStock(db)).get(String(r.product_id));
+  return { id: r.id, qty, date, note, office_stock: o.left };
+}
+
 // Active product names and selling prices for the stock sheets. Anyone who enters data may see these; the purchase price and profit stay admin-only.
 async function names(db) {
   return db.all("SELECT name, list_price FROM products WHERE status = 'active' ORDER BY lower(name)");
@@ -185,4 +209,4 @@ async function profitReport(db, period) {
   return { period, workers_rate: share, rows, totals: { revenue: sum("revenue"), workers: sum("workers"), cost: sum("cost"), profit: sum("profit"), unmatched: rows.filter((r) => !r.matched).length } };
 }
 
-module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock };
+module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock, editStock };
