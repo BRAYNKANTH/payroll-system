@@ -228,6 +228,7 @@ function renderPdf(model, { company = "", generated = new Date() } = {}) {
 // ---------------------------------------------------------------- the reports
 // Every report is built from the same functions the screens use. A report needs `perm` (a permission) and, when canPay is false,
 // leaves out its pay columns.
+const left7 = (d) => String(d).slice(0, 7);
 const C = (label, type = "text", totalIt = false) => ({ label, type, total: totalIt });
 const level = (l) => svc.LEVEL_NAME[l] || l || "";
 
@@ -321,6 +322,38 @@ const REPORTS = {
     rows: (await db.all(`SELECT i.date, s.hub, s.employee_id, s.name, p.name AS product, i.qty, i.created_by, i.note FROM stock_issues i
       JOIN staff s ON s.employee_id = i.employee_id JOIN products p ON p.id = i.product_id WHERE left(i.date, 7) = ?${hub ? " AND s.hub = ?" : ""} ORDER BY i.date, i.id`, period, ...(hub ? [hub] : [])))
       .map((r) => [r.date, r.hub, r.employee_id, r.name, r.product, Number(r.qty), r.created_by, r.note || ""]) }),
+  // The seller stock book, day by day: for each seller and product, what they held in the morning, what they were given, sold, handed back to the hub or lost as damaged, and what they held at night.
+  "stock-ledger": async ({ db, period, hub }) => {
+    const events = await db.all(`SELECT * FROM (
+        SELECT date, employee_id, product_id, 'given' AS k, qty FROM stock_issues
+        UNION ALL SELECT date, employee_id, product_id, 'sold', qty FROM sale_lines
+        UNION ALL SELECT date, employee_id, product_id, 'returned', qty FROM stock_returns
+        UNION ALL SELECT date, employee_id, product_id, 'damaged', qty FROM stock_damage WHERE kind = 'seller') e
+      JOIN staff s ON s.employee_id = e.employee_id WHERE left(e.date, 7) <= ?${hub ? " AND s.hub = ?" : ""}`, period, ...(hub ? [hub] : []));
+    const pname = new Map((await db.all("SELECT id, name FROM products")).map((p) => [String(p.id), p.name]));
+    const who = new Map();
+    const books = new Map(); // seller|product -> date -> movements
+    for (const e of events) {
+      who.set(e.employee_id, { name: e.name, hub: e.hub });
+      const k = e.employee_id + "|" + e.product_id;
+      const days = books.get(k) || books.set(k, new Map()).get(k);
+      const m = days.get(e.date) || days.set(e.date, { given: 0, sold: 0, returned: 0, damaged: 0 }).get(e.date);
+      m[e.k] += Number(e.qty);
+    }
+    const rows = [];
+    for (const [k, days] of books) {
+      const [emp, pid] = k.split("|");
+      let held = 0;
+      for (const date of [...days.keys()].sort()) {
+        const m = days.get(date), open = held;
+        held = open + m.given - m.sold - m.returned - m.damaged;
+        if (left7(date) === period) rows.push([date, who.get(emp).hub, emp, who.get(emp).name, pname.get(pid) || pid, open, m.given, m.sold, m.returned, m.damaged, held]);
+      }
+    }
+    rows.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[3].localeCompare(b[3]) || a[4].localeCompare(b[4]));
+    return { title: "Seller stock book", subtitle: monthLabel(period),
+      columns: [C("Date"), C("Hub"), C("Employee"), C("Name"), C("Product"), C("Held in the morning", "int"), C("Given", "int", true), C("Sold", "int", true), C("Handed back", "int", true), C("Damaged", "int", true), C("Held at night", "int")], rows };
+  },
   // Stock the office sent to the hubs.
   "hub-supply": async ({ db, period, hub }) => ({ title: "Stock sent to hubs", subtitle: monthLabel(period),
     columns: [C("Date"), C("Hub"), C("Product"), C("Qty", "int", true), C("Sent by"), C("Note")],
@@ -410,7 +443,7 @@ async function make(db, name, format, { can, hub, period, query, username }) {
   if (model.perm && !can(model.perm)) throw httpError(403, "Your role cannot see this report");
   const company = (await getSettings(db)).company_name || "";
   const data = format === "xlsx" ? renderXlsx(model) : renderPdf(model, { company });
-  const slug = name + (/^(daily|live|weekly|register|commission|stock|branch-stock|hub-summary|product-profit|sales|handovers|stock-given|hub-supply|cashbook|gave-less|salary-payments|damaged)$/.test(name) ? "-" + per : "");
+  const slug = name + (/^(daily|live|weekly|register|commission|stock|branch-stock|hub-summary|product-profit|sales|handovers|stock-given|stock-ledger|hub-supply|cashbook|gave-less|salary-payments|damaged)$/.test(name) ? "-" + per : "");
   return { data, type: TYPES[format], filename: `${slug}.${format}` };
 }
 

@@ -66,7 +66,7 @@ export default {
     el.innerHTML = html`
       <div class="page-head">
         <div><h1>${overview ? "Morning stock" : "Give stock"}</h1><p>${overview ? "Each hub's coacher gives the stock out to the sellers. Here you see every hub, its coacher, what the hub holds and how much has been given out." : "Give stock in the morning. In the evening press Return unsold to take back what was not sold; anything not returned stays with the seller for tomorrow."}</p></div>
-        <div class="actions">${exportButtons("stock-given", { period: state.period, hub: scopeHub() })}${overview ? "" : html`${canGive && d.sellers.some((x) => (x.left || []).length) ? html`<button type="button" class="btn" id="return-all">${icon("refresh")} Return unsold (evening)</button>` : ""}<a class="btn" href="/stock-overview" data-link>${icon("box")} Hub stock</a>`}</div>
+        <div class="actions">${exportButtons("stock-ledger", { period: state.period, hub: scopeHub() })}${overview ? "" : html`${canGive && d.sellers.some((x) => (x.left || []).length) ? html`<button type="button" class="btn" id="return-all">${icon("refresh")} Return unsold (evening)</button>` : ""}<a class="btn" href="/stock-overview" data-link>${icon("box")} Hub stock</a>`}</div>
       </div>
       <div class="daybar mb-4">
         <div class="row daynav" style="gap:8px;align-items:center">

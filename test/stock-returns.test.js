@@ -90,3 +90,18 @@ test("returns follow the product when it is deleted and restored, and show in th
   assert.equal((await d.get("SELECT COUNT(*) AS n FROM stock_returns")).n, 1);
   assert.equal(await pool(d, shine), 68);
 });
+
+test("the seller stock book keeps every day: held in the morning, given, sold, handed back, damaged, held at night", async () => {
+  const { d, shine } = await setup();
+  await pos.returnMany(d, COACH, { rows: [{ employee_id: "D1", lines: [{ product_id: shine, qty: 8 }] }] }, "H1");
+  await damage.record(d, COACH, { kind: "seller", employee_id: "D1", product_id: shine, qty: 2, reason: "Broken" });
+  const exp = require("../export");
+  const out = await exp.make(d, "stock-ledger", "xlsx", { can: () => true, period: today().slice(0, 7), hub: "H1", username: "admin" });
+  assert.match(out.filename, /^stock-ledger-\d{4}-\d{2}\.xlsx$/);
+  const m = await exp.REPORTS["stock-ledger"]({ db: d, period: today().slice(0, 7), hub: "H1" });
+  const row = m.rows.find((r) => r[2] === "D1");
+  // held in the morning 0, given 30, sold 12, handed back 8, damaged 2, held at night 8
+  assert.deepEqual(row.slice(5), [0, 30, 12, 8, 2, 8]);
+  const next = await exp.REPORTS["stock-ledger"]({ db: d, period: today().slice(0, 7), hub: "H2" });
+  assert.equal(next.rows.length, 0, "the hub filter keeps to one hub");
+});
