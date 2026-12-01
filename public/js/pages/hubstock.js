@@ -11,7 +11,7 @@ const LABEL = { opening_stock: "Opening", received: "Received", issued: "Given o
 const prevPeriod = (p) => { const [y, m] = p.split("-").map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); };
 
 export default {
-  title: "Hub count sheet",
+  title: "Monthly hub count",
   periodic: true,
   async render(ctx) {
     const { el } = ctx;
@@ -26,7 +26,7 @@ export default {
         return { ...h, products: mine.length, off, value: mine.reduce((t, l) => t + Number(l.counted_stock) * Number(l.unit_price), 0) };
       });
       el.innerHTML = html`<div class="hubsheet-page">
-        <div class="page-head"><div><h1>Hub count sheet</h1><p>What each hub holds this month, checked against what was sent and given out. Pick a hub to see its products.</p></div></div>
+        <div class="page-head"><div><h1>Monthly hub count</h1><p>Use this at the end of the month. What each hub holds, checked against what was sent and given out. Pick a hub to see its products.</p></div></div>
         ${hubs.length ? html`<div class="card hs-list"><ul role="list">${hubs.map((h) => html`<li><a class="hs-row" href="/hubs/${encodeURIComponent(h.code)}/stock/sheet" data-link>
           <span class="hs-main"><b>${h.name}</b><span class="muted">${h.code} · ${h.products ? `${h.products} ${h.products === 1 ? "product" : "products"} · Rs ${money(h.value)}` : "No count yet"}</span></span>
           <span class="hs-flags">${!h.products ? badge("amber", "Not counted") : h.off ? badge("red", `${h.off} ${h.off === 1 ? "product" : "products"} differ`) : badge("green", "Matches")}</span>
@@ -45,7 +45,7 @@ export default {
 
     el.innerHTML = html`<div class="hubsheet-page">
       <div class="page-head">
-        <div><h1>Hub count sheet</h1><p>Each hub's stock for the month. Expected = opening + received − given out. Difference = expected − counted.</p></div>
+        <div><h1>Monthly hub count</h1><p>Each hub's stock for the month. Expected = opening + received − given out. Difference = expected − counted.</p></div>
         <div class="actions">${editable ? html`
           <button type="button" class="btn" id="carry">${icon("copy")} Open from last month's count</button>
           <button type="button" class="btn" id="add" ${hubs.length ? "" : "disabled"}>${icon("plus")} Add product</button>` : ""}</div>

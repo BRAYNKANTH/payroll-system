@@ -4,9 +4,9 @@
 //   online        money that reached the company by bank or card; shown, but not cash in hand
 //   in hand       opening + in - out, carried from day to day and from month to month
 // A coacher keeps the book for their hub. The office, with no hub chosen, sees every hub's cash and opens one.
-import { get, post, del, qs } from "../api.js";
+import { get, post, put, del, qs } from "../api.js";
 import { state, can } from "../app.js";
-import { exportButtons, $, html, icon, money, badge, toast, busy, drawer, dataTable, emptyState, confirmDialog, dateLabel, monthName } from "../ui.js";
+import { exportButtons, editDialog, $, html, icon, money, badge, toast, busy, drawer, dataTable, emptyState, confirmDialog, dateLabel, monthName } from "../ui.js";
 import { today } from "../range.js";
 
 const KIND_NAME = { expense: "Expense", salary: "Salary paid", draw: "Manager took cash", other_in: "Other cash in", online: "Online money" };
@@ -90,14 +90,14 @@ export default {
     $("#cb-entries").innerHTML = b.entries.length ? dataTable({
       rows: b.entries, sortable: false, pageSize: 50,
       card: (e) => html`<span class="mc-main"><b>${KIND_NAME[e.kind]}${e.employee_name ? ` · ${e.employee_name}` : e.category ? ` · ${e.category}` : ""}</b><span class="mc-sub">${dateLabel(e.date)} · ${e.created_by}${e.note ? ` · ${e.note}` : ""}</span>
-        ${canWrite ? html`<button type="button" class="btn sm danger-ghost" data-rm="${e.id}" aria-label="Remove this entry">${icon("trash")} Remove</button>` : ""}</span><span class="mc-end"><b class="${OUT_KIND(e.kind) ? "neg" : ""}">${OUT_KIND(e.kind) ? "−" : ""}${money(e.amount)}</b></span>`,
+        ${canWrite ? html`<button type="button" class="btn sm" data-edit="${e.id}" aria-label="Edit this entry">${icon("edit")} Edit</button> <button type="button" class="btn sm danger-ghost" data-rm="${e.id}" aria-label="Remove this entry">${icon("trash")} Remove</button>` : ""}</span><span class="mc-end"><b class="${OUT_KIND(e.kind) ? "neg" : ""}">${OUT_KIND(e.kind) ? "−" : ""}${money(e.amount)}</b></span>`,
       cols: [
         { key: "date", label: "Day", render: (e) => dateLabel(e.date) },
         { key: "kind", label: "Kind", render: (e) => badge(OUT_KIND(e.kind) ? "amber" : e.kind === "online" ? "blue" : "green", KIND_NAME[e.kind]) },
         { key: "category", label: "What for", render: (e) => html`${e.employee_name ? html`<b>${e.employee_name}</b> · ` : ""}${e.category || "—"}${e.note ? html`<div class="faint text-sm">${e.note}</div>` : ""}` },
         { key: "amount", label: "Amount", align: "r", render: (e) => html`<b class="${OUT_KIND(e.kind) ? "neg" : ""}">${OUT_KIND(e.kind) ? "−" : ""}${money(e.amount)}</b>` },
         { key: "created_by", label: "By", render: (e) => e.created_by },
-        ...(canWrite ? [{ key: "rm", label: "", sort: false, align: "r", render: (e) => html`<button type="button" class="btn sm danger-ghost" data-rm="${e.id}" aria-label="Remove this ${KIND_NAME[e.kind].toLowerCase()} entry">${icon("trash")}</button>` }] : []),
+        ...(canWrite ? [{ key: "rm", label: "", sort: false, align: "r", render: (e) => html`<button type="button" class="btn sm" data-edit="${e.id}" aria-label="Edit this ${KIND_NAME[e.kind].toLowerCase()} entry">${icon("edit")}</button> <button type="button" class="btn sm danger-ghost" data-rm="${e.id}" aria-label="Remove this ${KIND_NAME[e.kind].toLowerCase()} entry">${icon("trash")}</button>` }] : []),
       ],
     }).toString() : emptyState("No entries yet", "Add what was spent or paid out of the hub's cash, so the cash in hand is right.", "wallet", canWrite ? `<button class="btn primary" id="cb-add2">Add entry</button>` : "").toString();
 
@@ -197,6 +197,17 @@ export default {
     $("#cb-add")?.addEventListener("click", open);
     $("#cb-add2")?.addEventListener("click", open);
     el.onclick = async (ev) => { // one handler on the page, replaced on every draw
+      const ed = ev.target.closest("[data-edit]");
+      if (ed) {
+        const e = b.entries.find((r) => String(r.id) === ed.dataset.edit);
+        editDialog({ title: `Edit: ${KIND_NAME[e.kind]}`, intro: "Correct what was written. The kind of entry stays the same.",
+          fields: [{ name: "date", label: "Day", type: "date", value: e.date, max: today() },
+            { name: "amount", label: "Amount (Rs)", value: e.amount / 100, inputmode: "decimal" },
+            ...(e.kind === "draw" ? [{ name: "employee_id", label: "Manager who took it", value: e.employee_id, options: b.managers.map((m) => [m.id, `${m.name} (${m.id})`]) }] : [{ name: "category", label: "What for", value: e.category || "", maxlength: 60 }]),
+            { name: "note", label: "Note", value: e.note || "", maxlength: 200 }],
+          save: async (v) => { await put(`/api/cashbook/${e.id}`, v); toast("Entry updated"); this.render(ctx); } });
+        return;
+      }
       const x = ev.target.closest("[data-rm]");
       if (!x) return;
       const e = b.entries.find((r) => String(r.id) === x.dataset.rm);

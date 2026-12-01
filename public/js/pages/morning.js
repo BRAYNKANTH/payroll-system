@@ -1,8 +1,8 @@
 // Morning stock: the hub head or hub manager gives each seller their stock for the day.
 // One card per seller shows what they carry over, what they were given today and what they have sold. "Give stock" opens a short list of products.
-import { get, post, del, qs } from "../api.js";
+import { get, post, put, del, qs } from "../api.js";
 import { state, scopeHub, can } from "../app.js";
-import { $, $$, html, esc, icon, toast, busy, drawer, confirmDialog, emptyState, initials, levelLabel, exportButtons } from "../ui.js";
+import { $, $$, html, esc, icon, toast, busy, drawer, confirmDialog, editDialog, emptyState, initials, levelLabel, exportButtons } from "../ui.js";
 
 const rs = (c) => `Rs ${(Number(c) / 100).toLocaleString("en-LK", { maximumFractionDigits: 2 })}`;
 const slToday = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -11,7 +11,7 @@ const label = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", 
 let day = null;
 
 export default {
-  title: "Give stock",
+  title: "Give & collect stock",
   async render(ctx) {
     const { el } = ctx;
     const today = slToday();
@@ -58,14 +58,14 @@ export default {
             <tbody>${g.people.map((x) => html`<tr data-emp="${x.employee_id}">
               <th scope="row" class="name"><b>${x.name}</b><div class="faint text-sm fw-400">${x.employee_id} · ${levelLabel(x.staff_level)}</div></th>
               <td data-label="Has now">${(x.left || []).length ? html`<div class="mc-chips">${x.left.slice(0, 4).map((c) => html`<span class="mc-chip">${c.qty} × ${c.product}</span>`)}${x.left.length > 4 ? html`<span class="muted">+${x.left.length - 4} more</span>` : ""}</div>` : html`<span class="mc-chip out">Nothing</span>`}</td>
-              <td data-label="Given ${isToday ? 'today' : 'this day'}">${x.given.length ? html`<div class="mc-chips">${x.given.map((y) => html`<span class="mc-chip given">${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-del="${y.id}" aria-label="Take back ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : html`<span class="muted">Nothing yet</span>`}${(x.returned || []).length ? html`<div class="mc-chips" style="margin-top:4px">${x.returned.map((y) => html`<span class="mc-chip">Returned ${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-unret="${y.id}" aria-label="Undo the return of ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : ""}</td>
+              <td data-label="Given ${isToday ? 'today' : 'this day'}">${x.given.length ? html`<div class="mc-chips">${x.given.map((y) => html`<span class="mc-chip given">${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-edit-issue="${y.id}" data-qty="${y.qty}" data-product="${esc(y.product)}" aria-label="Edit ${y.qty} ${y.product} given to ${x.name}">${icon("edit")}</button><button type="button" class="mc-x" data-del="${y.id}" aria-label="Take back ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : html`<span class="muted">Nothing yet</span>`}${(x.returned || []).length ? html`<div class="mc-chips" style="margin-top:4px">${x.returned.map((y) => html`<span class="mc-chip">Returned ${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-edit-ret="${y.id}" data-qty="${y.qty}" data-product="${esc(y.product)}" aria-label="Edit the return of ${y.qty} ${y.product} from ${x.name}">${icon("edit")}</button><button type="button" class="mc-x" data-unret="${y.id}" aria-label="Undo the return of ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : ""}</td>
               ${canGive ? html`<td class="r give-cell"><button type="button" class="btn sm primary" data-give="${x.employee_id}">${icon("plus")} Give stock</button>${(x.left || []).length ? html` <button type="button" class="btn sm" data-return="${x.employee_id}">Return unsold</button>` : ""}</td>` : ""}</tr>`)}</tbody></table></div>
         </details>`)}`
         : html`<div class="card">${emptyState("No sellers here yet", "Add distributors, supervisors or managers to this hub first.", "users")}</div>`;
 
     el.innerHTML = html`
       <div class="page-head">
-        <div><h1>${overview ? "Morning stock" : "Give stock"}</h1><p>${overview ? "Each hub's coacher gives the stock out to the sellers. Here you see every hub, its coacher, what the hub holds and how much has been given out." : "Give stock in the morning. In the evening press Return unsold to take back what was not sold; anything not returned stays with the seller for tomorrow."}</p></div>
+        <div><h1>${overview ? "Morning stock" : "Give & collect stock"}</h1><p>${overview ? "Each hub's coacher gives the stock out to the sellers. Here you see every hub, its coacher, what the hub holds and how much has been given out." : "Give stock in the morning. In the evening press Return unsold to take back what was not sold; anything not returned stays with the seller for tomorrow."}</p></div>
         <div class="actions">${exportButtons("stock-ledger", { period: state.period, hub: scopeHub() })}${overview ? "" : html`${canGive && d.sellers.some((x) => (x.left || []).length) ? html`<button type="button" class="btn" id="return-all">${icon("refresh")} Return unsold (evening)</button>` : ""}<a class="btn" href="/stock-overview" data-link>${icon("box")} Hub stock</a>`}</div>
       </div>
       <div class="daybar mb-4">
@@ -97,6 +97,13 @@ export default {
       await busy(b, async () => { await del(`/api/stock-issues/${b.dataset.del}`); toast("Stock taken back"); await this.render(ctx); });
     }));
 
+    // Correct a number: the pieces given, or the pieces handed back. The server keeps the stock right and says why when it cannot.
+    $$("[data-edit-issue]", el).forEach((b) => (b.onclick = () => editDialog({ title: `Edit stock given: ${b.dataset.product}`,
+      intro: "Change the pieces if the wrong number was given. It cannot go below what the seller has already sold or handed back.", fields: [{ name: "qty", label: "Pieces given", value: b.dataset.qty, inputmode: "numeric", maxlength: 5 }],
+      save: async (v) => { await put(`/api/stock-issues/${b.dataset.editIssue}`, { qty: v.qty.replace(/,/g, "") }); toast("Stock given updated"); await this.render(ctx); } })));
+    $$("[data-edit-ret]", el).forEach((b) => (b.onclick = () => editDialog({ title: `Edit the return: ${b.dataset.product}`,
+      intro: "Change the pieces handed back if the wrong number was recorded.", fields: [{ name: "qty", label: "Pieces handed back", value: b.dataset.qty, inputmode: "numeric", maxlength: 5 }],
+      save: async (v) => { await put(`/api/stock-returns/${b.dataset.editRet}`, { qty: v.qty.replace(/,/g, "") }); toast("Return updated"); await this.render(ctx); } })));
     $$("[data-unret]", el).forEach((b) => (b.onclick = async () => {
       if (!(await confirmDialog({ title: "Undo this return?", message: "The pieces go back to the seller. This only works while the hub has not given them out again.", confirmText: "Undo return" }))) return;
       await busy(b, async () => { await del(`/api/stock-returns/${b.dataset.unret}`); toast("Return undone"); await this.render(ctx); });

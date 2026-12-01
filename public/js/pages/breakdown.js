@@ -1,7 +1,7 @@
 // Detailed breakdown drawer for one payroll summary row, with approve / reject actions.
-import { get, post, del } from "../api.js";
+import { get, post, put, del } from "../api.js";
 import { can, refreshPending } from "../app.js";
-import { $, html, icon, money, badge, drawer, toast, busy, confirmDialog, dateTime, roleLabel, levelLabel, initials, pct, modal } from "../ui.js";
+import { $, html, icon, money, badge, drawer, toast, busy, confirmDialog, dateTime, roleLabel, levelLabel, initials, pct, modal, editDialog } from "../ui.js";
 
 const lines = (items) => items.filter((i) => i.amount !== 0 || /Basic|Profit/.test(i.label))
   .map((i) => html`<tr><td>${i.label}</td><td class="${i.amount < 0 ? "neg" : ""}">${money(i.amount)}</td></tr>`);
@@ -57,7 +57,7 @@ async function paymentsBox(dr, r, onChange) {
     box.innerHTML = html`<h4 class="pay-h">Salary payments ${status}</h4>
       <p class="muted" style="margin:0 0 8px">Salary Rs ${money(r.disbursed_amount)} · paid Rs ${money(paid)} · ${left > 0 ? html`still to pay <b>Rs ${money(left)}</b>` : "nothing left to pay"}</p>
       ${mine.length ? html`<ul class="pay-list" role="list">${mine.map((x) => html`<li><span><b>Rs ${money(x.amount)}</b> · ${METHOD[x.method]} · ${x.paid_on}${x.note ? html` · <span class="muted">${x.note}</span>` : ""}</span>
-        ${can("run_payroll") ? html`<button type="button" class="btn sm danger-ghost" data-rm-pay="${x.id}" aria-label="Remove the payment of Rs ${money(x.amount)} on ${x.paid_on}">${icon("trash")}</button>` : ""}</li>`)}</ul>` : html`<p class="muted">No payment recorded yet.</p>`}
+        ${can("run_payroll") ? html`<button type="button" class="btn sm" data-edit-pay="${x.id}" aria-label="Edit the payment of Rs ${money(x.amount)} on ${x.paid_on}">${icon("edit")}</button> <button type="button" class="btn sm danger-ghost" data-rm-pay="${x.id}" aria-label="Remove the payment of Rs ${money(x.amount)} on ${x.paid_on}">${icon("trash")}</button>` : ""}</li>`)}</ul>` : html`<p class="muted">No payment recorded yet.</p>`}
       ${can("run_payroll") && left > 0 ? html`<form class="pay-form" autocomplete="off" novalidate>
         <div class="field"><label for="py-amt">Amount paid (Rs)</label><input class="input" id="py-amt" name="amount" inputmode="decimal" value="${(left / 100).toFixed(2)}"></div>
         <div class="field"><label for="py-method">How</label><select class="input" id="py-method" name="method"><option value="cash">Cash</option><option value="cheque">Cheque</option><option value="bank">Bank</option><option value="other">Other</option></select></div>
@@ -71,6 +71,15 @@ async function paymentsBox(dr, r, onChange) {
         toast("Payment recorded"); await draw(); onChange?.();
       });
     });
+    box.querySelectorAll("[data-edit-pay]").forEach((b) => (b.onclick = () => {
+      const x = mine.find((p) => String(p.id) === b.dataset.editPay);
+      editDialog({ title: "Edit this payment", intro: "The payments of the month cannot add up to more than the salary.",
+        fields: [{ name: "amount", label: "Amount paid (Rs)", value: x.amount / 100, inputmode: "decimal" },
+          { name: "method", label: "How", value: x.method, options: Object.entries(METHOD) },
+          { name: "paid_on", label: "Paid on", type: "date", value: x.paid_on, max: today },
+          { name: "note", label: "Note", value: x.note || "", maxlength: 200 }],
+        save: async (v) => { await put(`/api/payments/${x.id}`, v); toast("Payment updated"); await draw(); onChange?.(); } });
+    }));
     box.querySelectorAll("[data-rm-pay]").forEach((b) => (b.onclick = () => busy(b, async () => { await del(`/api/payments/${b.dataset.rmPay}`); toast("Payment removed"); await draw(); onChange?.(); })));
   };
   await draw();

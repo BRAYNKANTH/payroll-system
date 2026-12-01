@@ -111,3 +111,12 @@ test("backups are kept in the database: made on request, the latest ten kept, do
   assert.equal(await recovery.dailyBackup(d), null, "one was made a moment ago, so no new daily one");
   await assert.rejects(() => recovery.getBackup(d, 99999), /not found/);
 });
+
+test("the audit trail can show changes only, leaving out views and sign-ins", async () => {
+  const { d } = await setup();
+  await db.logEvent(d, { user: "admin", table: "view", key: "payroll 2026-11", action: "view" });
+  const everything = await svc.auditSearch(d, {});
+  const changes = await svc.auditSearch(d, { table: "changes" });
+  assert.ok(everything.some((r) => r.table_name === "view"));
+  assert.ok(changes.length > 0 && !changes.some((r) => r.table_name === "view"));
+});

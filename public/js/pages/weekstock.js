@@ -11,7 +11,7 @@ const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const mondayOf = (iso) => { const dow = new Date(iso + "T00:00:00Z").getUTCDay(); return addDays(iso, -((dow + 6) % 7)); };
 
 export default {
-  title: "Weekly stock",
+  title: "Weekly stock check",
   filters: false, // the week is chosen on the page; the hub comes from the address or the user
   async render(ctx) {
     const { el } = ctx;
@@ -22,7 +22,7 @@ export default {
 
     if (!hub) {
       const hubs = state.hubs.filter((h) => h.status === "active");
-      el.innerHTML = html`<div class="page-head"><div><h1>Weekly stock</h1><p>For each hub: what it held at the start of the week, what the office sent each day, what was sold and what the coacher counted at the end. Pick a hub.</p></div></div>
+      el.innerHTML = html`<div class="page-head"><div><h1>Weekly stock check</h1><p>Use this once a week. For each hub: what it held at the start of the week, what the office sent each day, what was sold and what the coacher counted at the end. Pick a hub.</p></div></div>
         ${hubs.length ? html`<div class="card hs-list"><ul role="list">${hubs.map((h) => html`<li><a class="hs-row" href="/hubs/${encodeURIComponent(h.code)}/stock/week" data-link><span class="hs-main"><b>${h.name}</b><span class="muted">${h.code}</span></span><span class="hs-chev" aria-hidden="true"></span></a></li>`)}</ul></div>`
           : html`<div class="card">${emptyState("No hubs yet", "Add a hub first.", "store")}</div>`}`.toString();
       return;
@@ -36,7 +36,7 @@ export default {
         <input type="date" class="input" id="ws-date" aria-label="Any day in the week" value="${weekDate}" max="${now}" style="width:160px">
         <button type="button" class="btn icon" id="ws-next" aria-label="Next week" ${addDays(w.week_start, 7) > now ? "disabled" : ""}>${icon("right")}</button>
         <b style="font-size:17px">${dateLabel(w.week_start)} – ${dateLabel(end)}</b></div></div>`;
-    el.innerHTML = html`<div class="page-head"><div><h1>Weekly stock — ${w.name}</h1><p>Opening stock plus what the office sent each day, less what was sold, is what should be here. Count what is here and type it in: the difference is what is missing, at the selling price.</p></div><div class="actions">${exportButtons("week-stock", { hub, date: w.week_start })}</div></div>
+    el.innerHTML = html`<div class="page-head"><div><h1>Weekly stock check — ${w.name}</h1><p>Opening stock plus what the office sent each day, less what was sold, is what should be here. Count what is here and type it in: the difference is what is missing, at the selling price.</p></div><div class="actions">${exportButtons("week-stock", { hub, date: w.week_start })}</div></div>
       ${bar}
       <div class="grid kpis hub-kpis mb-4">
         <div class="card kpi"><div class="label">Sold this week</div><div class="value"><small>Rs</small>${money(w.totals.sold_value)}</div><div class="foot">${w.totals.sold} pieces</div></div>

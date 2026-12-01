@@ -12,7 +12,7 @@ const LOW = 10; // a product with this many pieces or fewer in the hub is "low"
 
 export default {
   filters: false, // this page has no use for the hub and month bar, so it is not shown
-  title: "Stock to hubs",
+  title: "Send stock to hubs",
   async render(ctx) {
     const { el } = ctx;
     const d = await get("/api/hub-stock");
@@ -38,7 +38,7 @@ export default {
 
     el.innerHTML = html`<div class="hsup-page">
       <div class="page-head">
-        <div><h1>Stock to hubs</h1><p>Send products from the office to a hub. The hub's coacher then gives the stock out to the sellers.</p></div><div class="actions">${exportButtons("hub-supply", { period: state.period })}</div>
+        <div><h1>Send stock to hubs</h1><p>Use this when the office sends stock to a hub. The hub's coacher then gives it out to the sellers. You can also correct or take back a delivery here.</p></div><div class="actions">${exportButtons("hub-supply", { period: state.period })}</div>
       </div>
       ${noProducts ? html`<div class="card">${emptyState("No products yet", "Add your products first, then send them to the hubs.", "box", `<a class="btn primary" href="/products" data-link>Add products</a>`)}</div>`
         : html`${officeCard}<h2 class="section-title drill-h">Hubs</h2><div class="card hs-list"><ul role="list">${d.hubs.map(row)}</ul></div><p class="muted hs-hint">Press Send to send stock to a hub. Tap a hub's name to see what it holds.</p>`}</div>`;
@@ -48,11 +48,11 @@ export default {
       const dr = drawer({
         title: h.name,
         body: html`<div class="hs-detail">
-          <div class="muted" style="margin:0 0 10px">${h.code} · ${n0(sum(h))} pieces in the hub</div>
+          <div class="muted" style="margin:0 0 10px">${h.code} · ${n0(sum(h))} pieces in the hub${h.recent.length ? html` · <a href="#hs-latest" id="hs-jump">Wrong delivery? Edit or take it back ↓</a>` : ""}</div>
           <ul class="hs-prod" role="list" aria-label="Stock held by ${h.name}">${h.stock.map((x) => html`<li class="${x.left === 0 ? "none" : ""}">
             <span class="hp-main"><b>${x.product}</b><span class="muted">Sent ${n0(x.received)} · Given out ${n0(x.given)}</span></span>
             <span class="hp-left ${x.left > 0 && x.left <= LOW ? "low" : ""}"><b class="num">${n0(x.left)}</b><span class="muted">in the hub${x.left > 0 && x.left <= LOW ? " · low" : x.left === 0 ? " · out" : ""}</span></span></li>`)}</ul>
-          ${h.recent.length ? html`<div class="mc-label" style="margin:16px 0 6px">Latest stock sent</div>
+          ${h.recent.length ? html`<div class="mc-label" id="hs-latest" style="margin:16px 0 6px">Latest stock sent</div>
             <ul class="till-lines" role="list" style="margin:0">${h.recent.slice(0, 8).map((r) => html`<li><div class="tl-main"><b>${r.qty} × ${r.product}</b><span class="muted">${dayLabel(r.date)} · by ${r.by}${r.note ? ` · ${r.note}` : ""}</span></div><span></span>
               <span class="row" style="gap:6px"><button type="button" class="btn sm" data-edit="${r.id}" aria-label="Edit ${r.qty} ${r.product} sent to ${h.name}">Edit</button>
               <button type="button" class="btn sm" data-del="${r.id}" aria-label="Take back ${r.qty} ${r.product} sent to ${h.name}">Take back</button></span></li>`)}</ul>` : html`<p class="muted" style="margin-top:14px">Nothing has been sent to this hub yet.</p>`}
@@ -60,6 +60,7 @@ export default {
         foot: `<button class="btn" data-close>Close</button><button class="btn primary" id="hs-send" ${h.status !== "active" ? "disabled" : ""}>${icon("plus")} Send stock</button>`,
       });
       $("#hs-send", dr.panel).onclick = () => { dr.close(); sendStock(h); };
+      $("#hs-jump", dr.panel)?.addEventListener("click", (e) => { e.preventDefault(); $("#hs-latest", dr.panel)?.scrollIntoView({ block: "start", behavior: "smooth" }); });
       $$("[data-edit]", dr.panel).forEach((b) => (b.onclick = () => { const r = h.recent.find((x) => String(x.id) === b.dataset.edit); if (r) { dr.close(); editSent(h, r); } }));
       $$("[data-del]", dr.panel).forEach((b) => (b.onclick = async () => {
         if (!(await confirmDialog({ title: "Take this stock back?", message: "It is removed from the hub's stock. This only works while the coacher has not given it to sellers.", confirmText: "Take back", danger: true }))) return;

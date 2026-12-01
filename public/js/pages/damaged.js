@@ -1,8 +1,8 @@
 // Damaged stock: broken, expired or leaked pieces are taken out of a stock, with the reason, and valued at the purchase price.
 // The admin records damage in the office; a hub's coacher records it in the hub or with one of the hub's sellers.
-import { get, post, del, qs } from "../api.js";
+import { get, post, put, del, qs } from "../api.js";
 import { state, can, scopeHub } from "../app.js";
-import { exportButtons, confirmDialog, $, $$, html, icon, money, toast, busy, drawer, emptyState, dateLabel } from "../ui.js";
+import { exportButtons, confirmDialog, editDialog, $, $$, html, icon, money, toast, busy, drawer, emptyState, dateLabel } from "../ui.js";
 import { today } from "../range.js";
 
 const KIND = { office: "Office", hub: "Hub", seller: "Seller" };
@@ -31,9 +31,17 @@ export default {
           <td>${KIND[e.kind]}${e.kind !== "office" ? html` · ${e.hub_name || e.hub}` : ""}${e.seller_name ? html`<div class="faint text-sm">${e.seller_name}</div>` : ""}</td>
           <td><b>${e.product}</b>${e.note ? html`<div class="faint text-sm">${e.note}</div>` : ""}</td>
           <td class="r">${e.qty}</td><td>${e.reason}</td><td class="r neg">${money(e.cost)}</td>
-          <td class="r">${canRecord && ((e.kind === "office") === !isCoacher) ? html`<button type="button" class="btn sm" data-undo="${e.id}" aria-label="Remove the record of ${e.qty} ${e.product}">Put back</button>` : ""}</td></tr>`)}</tbody></table></div></div>`
+          <td class="r">${canRecord && ((e.kind === "office") === !isCoacher) ? html`<button type="button" class="btn sm" data-edit-dm="${e.id}" aria-label="Edit the record of ${e.qty} ${e.product}">Edit</button> <button type="button" class="btn sm" data-undo="${e.id}" aria-label="Remove the record of ${e.qty} ${e.product}">Put back</button>` : ""}</td></tr>`)}</tbody></table></div></div>`
         : html`<div class="card">${emptyState("Nothing damaged this month", canRecord ? "Press Record damaged when pieces are broken, expired or leaked." : "Damaged pieces appear here when they are recorded.", "box")}</div>`}`.toString();
 
+    $$("[data-edit-dm]", el).forEach((b) => (b.onclick = () => {
+      const e = d.entries.find((x) => String(x.id) === b.dataset.editDm);
+      editDialog({ title: `Edit damaged: ${e.product}`, intro: "Change the pieces, the reason or the note. The pieces cannot be more than were held there.",
+        fields: [{ name: "qty", label: "Damaged pieces", value: e.qty, inputmode: "numeric", maxlength: 6 },
+          { name: "reason", label: "Reason", value: e.reason, options: d.reasons.map((r) => [r, r]).concat(d.reasons.includes(e.reason) ? [] : [[e.reason, e.reason]]) },
+          { name: "note", label: "Note", value: e.note || "", maxlength: 200 }],
+        save: async (v) => { await put(`/api/damaged/${e.id}`, { qty: v.qty.replace(/,/g, ""), reason: v.reason, note: v.note }); toast("Record updated"); this.render(ctx); } });
+    }));
     $$("[data-undo]", el).forEach((b) => (b.onclick = async () => {
       if (!(await confirmDialog({ title: "Put these pieces back?", message: "The record is removed and the pieces go back into that stock.", confirmText: "Put back" }))) return;
       await busy(b, async () => { await del(`/api/damaged/${b.dataset.undo}`); toast("Record removed"); this.render(ctx); });

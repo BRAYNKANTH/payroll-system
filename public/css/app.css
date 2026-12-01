@@ -3202,3 +3202,13 @@ html.fx .org-toggle { animation: none; }
 .imp-sum { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .imp-table { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: 8px; }
 .imp-table tr.error td { background: var(--danger-soft); }
+
+/* Help: the "How do I…" guides */
+.guides { display: grid; gap: 8px; margin-bottom: 16px; }
+.guide { padding: 0; }
+.guide > summary { cursor: pointer; padding: 12px 16px; list-style: none; }
+.guide > summary::-webkit-details-marker { display: none; }
+.guide > summary::before { content: "▸"; display: inline-block; width: 18px; color: var(--text-3); }
+.guide[open] > summary::before { content: "▾"; }
+.guide ol { margin: 0; padding: 0 16px 8px 40px; line-height: 1.6; color: var(--text-2); }
+.guide > .btn { margin: 0 16px 14px; }

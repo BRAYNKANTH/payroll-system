@@ -48,7 +48,8 @@ export function auditDiff(a) {
     : `<div><b>${esc(k)}</b>: <s>${esc(show(k, o[k]))}</s> → <ins>${esc(show(k, n[k]))}</ins></div>`).join("")}</div>`);
 }
 
-const TABLES = [["", "Everything"], ["daily_log", "Daily sheet"], ["weekly_log", "Weekly sheet"], ["stock_recon", "Stock"], ["hub_stock", "Hub stock"], ["allowances", "Allowances"], ["loans", "Advances & loans"], ["cash_book_entries", "Cash book"],
+const TABLES = [["changes", "Changes only (no views or sign-ins)"], ["", "Everything"], ["daily_log", "Daily sheet"], ["weekly_log", "Weekly sheet"], ["stock_recon", "Stock"], ["hub_stock", "Hub stock"], ["allowances", "Allowances"], ["loans", "Advances & loans"], ["cash_book_entries", "Cash book"],
+  ["cash_handovers", "Cash handovers"], ["salary_payments", "Salary payments"], ["stock_damage", "Damaged stock"], ["hub_issues", "Stock sent to hubs"], ["stock_issues", "Stock given to sellers"], ["stock_returns", "Stock handed back"], ["product_receipts", "Office stock lines"], ["sale_lines", "Sales by product"], ["hub_week_counts", "Weekly stock counts"],
   ["session", "Sign-ins and sign-outs"], ["export", "Downloads"], ["view", "Views"], ["backup", "Backups"],
   ["staff", "Employees"], ["products", "Products"], ["staff_documents", "Documents"], ["hubs", "Hubs"], ["pay_period_summary", "Approvals"], ["periods", "Periods"], ["users", "Users"], ["settings", "Settings"]];
 const ACTIONS = [["", "Any action"], ["create", "Added"], ["update", "Changed"], ["delete", "Deleted"], ["upload", "Uploaded"], ["login", "Signed in"], ["login_failed", "Sign-in failed"], ["logout", "Signed out"],
@@ -58,8 +59,8 @@ const ACCESS = new Set(["session", "export", "view", "backup"]);
 const RESTORABLE = new Set(["daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "products", "stock_issues", "hub_issues", "cash_handovers", "cash_book_entries",
   "salary_payments", "hub_week_counts", "stock_damage", "product_receipts", "sale_lines", "staff", "hubs"]);
 const canRestore = (a) => can("settings") && RESTORABLE.has(a.table_name) && (a.action === "delete" || a.action === "update") && !!a.old_value;
-let f = { table: "", action: "", user: "", from: "", to: "", key: "" };
-const AUDIT_BLANK = { table: "", action: "", user: "", from: "", to: "", key: "" };
+let f = { table: "changes", action: "", user: "", from: "", to: "", key: "" };
+const AUDIT_BLANK = { table: "changes", action: "", user: "", from: "", to: "", key: "" };
 
 export default {
   filters: false, // this page has no use for the hub and month bar, so it is not shown

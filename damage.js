@@ -61,6 +61,29 @@ async function record(db, user, body) {
   }, { lockKey: kind === "office" ? "office-stock" : "hub:" + hub });
 }
 
+// Change a record: the pieces, the reason, the day or the note. The pieces cannot be more than were held there.
+async function edit(db, user, id, body) {
+  const row = await db.get("SELECT * FROM stock_damage WHERE id = ?", Number(id));
+  if (!row) throw httpError(404, "That record was not found");
+  allowed(user, row.kind);
+  if (user.hub && row.hub !== user.hub) throw httpError(403, "Outside your hub");
+  const n = body.qty === undefined ? row.qty : Number(body.qty);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_QTY) throw httpError(400, `Enter how many pieces are damaged, a whole number from 1 to ${MAX_QTY.toLocaleString("en-GB")}`);
+  const date = body.date ? String(body.date) : row.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw httpError(400, "The date must look like 2026-11-18");
+  if (date > sales.today()) throw httpError(400, "You cannot date damage in the future");
+  const reason = body.reason === undefined ? row.reason : REASONS.includes(body.reason) ? body.reason : String(body.reason || "").trim().slice(0, 60);
+  if (!reason) throw httpError(400, "Say why they are damaged");
+  const note = body.note === undefined ? row.note : String(body.note || "").trim().slice(0, 200) || null;
+  return withUser(db, user.username, async (t) => {
+    for (const d of new Set([row.date, date])) if (await svc.isFinalized(t, d.slice(0, 7))) throw httpError(409, "That month is closed");
+    const have = (await available(t, { kind: row.kind, hub: row.hub, employee_id: row.employee_id, product_id: row.product_id, date })) + row.qty; // this record's own pieces are free again
+    if (n > have) throw httpError(409, `Only ${have} are held there, so ${n} cannot be damaged`);
+    const r = await t.get("UPDATE stock_damage SET qty = ?, reason = ?, date = ?, note = ? WHERE id = ? RETURNING *", n, reason, date, note, row.id);
+    return { ...r, id: Number(r.id) };
+  }, { lockKey: row.kind === "office" ? "office-stock" : "hub:" + row.hub });
+}
+
 async function remove(db, user, id) {
   const row = await db.get("SELECT * FROM stock_damage WHERE id = ?", Number(id));
   if (!row) throw httpError(404, "That record was not found");
@@ -109,4 +132,4 @@ async function held(db, user, { kind, employee_id, date }) {
   return out;
 }
 
-module.exports = { record, remove, list, held, available, REASONS };
+module.exports = { record, edit, remove, list, held, available, REASONS };

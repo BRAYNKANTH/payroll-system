@@ -136,23 +136,25 @@ test("each team's cash by day, with what it still owed from before", async () =>
 test("cash a manager took is recorded in the cash book and deducted from their pay for that week", async () => {
   const d = await setup();
   await svc.updateEntry(d, "staff", "M1", { basic_pay: 27000, target: 100000 }, "admin");
-  const t = today();
+  // A mid-month day of last month, so the week it is in belongs to one month whatever day the test runs on.
+  const prev = new Date(Date.UTC(Number(period().slice(0, 4)), Number(period().slice(5)) - 2, 1)).toISOString().slice(0, 7);
+  const t = prev + "-15", P = prev;
   await sell(d, t, "D1", 60000); await sell(d, t, "D2", 40000);
   await assert.rejects(() => cashbook.add(d, COACH, { kind: "draw", amount: 100 }), /Choose the manager/);
   await assert.rejects(() => cashbook.add(d, COACH, { kind: "draw", employee_id: "D1", amount: 100 }), /Choose the manager/);
-  const e = await cashbook.add(d, COACH, { kind: "draw", employee_id: "M1", amount: 20000, note: "Salary advance" });
+  const e = await cashbook.add(d, COACH, { kind: "draw", employee_id: "M1", amount: 20000, note: "Salary advance", date: t });
   assert.equal(e.employee_id, "M1");
-  const b = await cashbook.book(d, "H1", period());
+  const b = await cashbook.book(d, "H1", P);
   assert.equal(day(b, t).draws, 2000000);
   assert.equal(b.totals.draws, 2000000);
   assert.equal(day(b, t).closing, 10000000 - 2000000, "the cash taken is out of the cash in hand");
   assert.equal(b.entries.find((x) => x.kind === "draw").employee_name, "Name M1");
   assert.deepEqual(b.managers.map((m) => m.id), ["M1"]);
   // the pay run takes it off that manager
-  await svc.runPeriod(d, period(), "admin");
-  const row = (await svc.getPeriod(d, period())).rows.find((r) => r.employee_id === "M1");
+  await svc.runPeriod(d, P, "admin");
+  const row = (await svc.getPeriod(d, P)).rows.find((r) => r.employee_id === "M1");
   assert.equal(row.detail.deductions.find((x) => x.key === "personal_draw").amount, 2000000);
-  const weekly = (await svc.weeklyView(d, period())).find((m) => m.manager_id === "M1");
+  const weekly = (await svc.weeklyView(d, P)).find((m) => m.manager_id === "M1");
   assert.equal(weekly.weeks.reduce((s, w) => s + w.personal_draw, 0), 2000000);
 });
 

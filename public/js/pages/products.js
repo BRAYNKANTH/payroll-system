@@ -17,7 +17,7 @@ function split(priceCents, costCents) {
 
 export default {
   filters: false, // this page has no use for the hub and month bar, so it is not shown
-  title: "Products",
+  title: "Products & office stock",
   async render(ctx) {
     const { el } = ctx;
     const reload = () => this.render(ctx);
@@ -27,7 +27,7 @@ export default {
 
     el.innerHTML = html`
       <div class="page-head">
-        <div><h1>Products</h1><p>What the company sells. Of every sale the workers get ${workers} (${pct(s.seller, 0)} to the seller, ${pct(s.manager, 0)} to their manager). The company keeps the rest, and the purchase price comes out of that.</p></div>
+        <div><h1>Products &amp; office stock</h1><p>Add products, set prices and record stock received in the office. What the company sells. Of every sale the workers get ${workers} (${pct(s.seller, 0)} to the seller, ${pct(s.manager, 0)} to their manager). The company keeps the rest, and the purchase price comes out of that.</p></div>
         <div class="actions">${exportButtons("products")}<button class="btn" id="deleted-products">Deleted products</button><button class="btn" id="import">${icon("upload")} Import from Excel</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div>
       </div>
       <div class="card"><div class="card-body flush" id="list"></div></div>`;

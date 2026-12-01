@@ -207,12 +207,15 @@ function createHandler(dbReady) {
     ["GET", /^\/api\/damaged$/, ["read", "stock"], ({ user, q }) => damage.list(database, user, { period: q.get("period") || undefined, hub: q.get("hub") || undefined })],
     ["GET", /^\/api\/damaged\/held$/, ["stock", "manage_products"], ({ user, q }) => damage.held(database, user, { kind: q.get("kind"), employee_id: q.get("employee_id") || undefined, date: q.get("date") || undefined })],
     ["POST", /^\/api\/damaged$/, ["stock", "manage_products"], ({ user, body }) => damage.record(database, user, body)],
+    ["PUT", /^\/api\/damaged\/(\d+)$/, ["stock", "manage_products"], ({ user, body, m }) => damage.edit(database, user, m[1], body)],
     ["DELETE", /^\/api\/damaged\/(\d+)$/, ["stock", "manage_products"], ({ user, m }) => damage.remove(database, user, m[1])],
     ["GET", /^\/api\/stock-issues$/, "stock", ({ user, q }) => pos.morning(database, { date: q.get("date") || undefined, hub: user.hub || q.get("hub") || undefined })
       .then((r) => (auth.can(user, "read") ? r : withoutSold(r)))],
     // Stock is managed only by the hub's own coacher: giving it out, taking it back and counting it. The office sends stock to hubs and looks at the rest.
     ["POST", /^\/api\/stock-issues\/bulk$/, "stock", ({ user, body }) => pos.giveMany(database, user, body, coacherOnly(user))],
     ["POST", /^\/api\/stock-issues$/, "stock", ({ user, body }) => pos.give(database, user, body, coacherOnly(user))],
+    ["PUT", /^\/api\/stock-issues\/(\d+)$/, "stock", ({ user, body, m }) => pos.editIssue(database, user, m[1], body, coacherOnly(user))],
+    ["PUT", /^\/api\/stock-returns\/(\d+)$/, "stock", ({ user, body, m }) => pos.editReturn(database, user, m[1], body, coacherOnly(user))],
     ["POST", /^\/api\/stock-returns$/, "stock", ({ user, body }) => pos.returnMany(database, user, body, coacherOnly(user))],
     ["DELETE", /^\/api\/stock-returns\/(\d+)$/, "stock", ({ user, m }) => pos.removeReturn(database, user, m[1], coacherOnly(user))],
     ["DELETE", /^\/api\/stock-issues\/(\d+)$/, "stock", ({ user, m }) => pos.takeBack(database, user, m[1], coacherOnly(user))],
@@ -224,6 +227,7 @@ function createHandler(dbReady) {
     // The hub's cash book: cash in (from the daily sheets), what the coacher spent or paid out, the handovers, and the cash in hand.
     ["GET", /^\/api\/cashbook$/, "read", ({ user, q }) => cashbook.summary(database, { period: q.get("period") || new Date().toISOString().slice(0, 7), hub: user.hub || q.get("hub") || undefined })],
     ["POST", /^\/api\/cashbook$/, "enter_data", ({ user, body }) => cashbook.add(database, user, body)],
+    ["PUT", /^\/api\/cashbook\/(\d+)$/, "enter_data", ({ user, body, m }) => cashbook.edit(database, user, m[1], body)],
     ["DELETE", /^\/api\/cashbook\/(\d+)$/, "enter_data", ({ user, m }) => cashbook.remove(database, user, m[1])],
     // The hub's weekly stock sheet: opening, what was received each weekday, sold, expected and counted (Monday to Sunday).
     ["GET", /^\/api\/week-stock$/, ["read", "stock"], ({ user, q }) => weekstock.week(database, { hub: user.hub || q.get("hub") || "", date: q.get("date") || undefined })],
@@ -362,6 +366,7 @@ function createHandler(dbReady) {
     ["GET", /^\/api\/payroll\/(\d{4}-\d{2})\/payments$/, "view_pay", ({ m, user }) => payments.list(database, m[1], user.hub || undefined)],
     ["POST", /^\/api\/payroll\/(\d{4}-\d{2})\/payments$/, "run_payroll", ({ m, user, body }) => payments.record(database, user, m[1], body)],
     ["POST", /^\/api\/payroll\/(\d{4}-\d{2})\/payments\/bulk$/, "run_payroll", ({ m, user, body }) => payments.payMany(database, user, m[1], body)],
+    ["PUT", /^\/api\/payments\/(\d+)$/, "run_payroll", ({ body, user, m }) => payments.edit(database, user, m[1], body)],
     ["DELETE", /^\/api\/payments\/(\d+)$/, "run_payroll", ({ m, user }) => payments.remove(database, user, m[1])],
     ["POST", /^\/api\/payroll\/(\d{4}-\d{2})\/([\w.-]+)\/(approve|reject)$/, "review", ({ m, user, body }) =>
       svc.review(database, m[1], m[2], user.username, m[3] === "approve" ? "approved" : "rejected", body.note)],

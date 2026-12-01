@@ -14,7 +14,7 @@ const draftBad = (v) => NUMS.some((k) => k in v && badNumber(k, v[k]));
 const shortText = (q) => (q > 0 ? `${q} short` : q < 0 ? `${-q} over` : "0");
 
 export default {
-  title: "Stock count",
+  title: "Monthly seller count",
   periodic: true,
   async render(ctx) {
     const { el } = ctx;
@@ -32,7 +32,7 @@ export default {
         return { ...h, total: mine.length, n: mine.filter((s) => done.has(s.employee_id)).length, short: mine.reduce((t, s) => t + (short.get(s.employee_id) || 0), 0) };
       });
       el.innerHTML = html`<div class="stockc-page">
-        <div class="page-head"><div><h1>Stock count</h1><p>The month's stock count is taken hub by hub. Pick a hub to count its sellers or check the result.</p></div></div>
+        <div class="page-head"><div><h1>Monthly seller count</h1><p>Use this at the end of the month. The stock count is taken hub by hub. Pick a hub to count its sellers or check the result.</p></div></div>
         ${hubs.length ? html`<div class="card hs-list"><ul role="list">${hubs.map((h) => html`<li><a class="hs-row" href="/hubs/${encodeURIComponent(h.code)}/stock/count" data-link>
           <span class="hs-main"><b>${h.name}</b><span class="muted">${h.code} · ${h.n} of ${h.total} sellers counted</span></span>
           <span class="hs-flags">${h.short > 0 ? badge("red", `Rs ${money(h.short)} short`) : h.n ? badge("green", "No shortfall") : badge("amber", "Not counted")}</span>
@@ -53,7 +53,7 @@ export default {
 
     el.innerHTML = html`<div class="stockc-page">
       <div class="page-head">
-        <div><h1>Stock count</h1><p>Shortfall = opening + issued − sold − counted. Its value is deducted from the seller's pay as settle-up.</p></div>
+        <div><h1>Monthly seller count</h1><p>Count what each seller still holds at month end. Shortfall = opening + issued − sold − counted. Its value is deducted from the seller's pay as settle-up.</p></div>
         <div class="actions">${editable ? html`
           <button type="button" class="btn" id="carry" aria-label="Carry over from last month">${icon("copy")} Carry over<span class="lbl-long"> from last month</span></button>
           <button type="button" class="btn" id="add">${icon("plus")} Add line</button>` : ""}</div>

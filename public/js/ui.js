@@ -330,6 +330,22 @@ export function confirmDialog({ title, message, confirmText = "Confirm", danger 
   });
 }
 
+// A small form in a dialog for correcting a record. fields: [{ name, label, value, type, inputmode, maxlength, max, options: [[value, label]] }].
+// save(values) runs when Save is pressed; the dialog closes when it works, and stays open with the message when the server refuses.
+export function editDialog({ title, intro = "", fields, confirmText = "Save", save }) {
+  const one = (f) => `<div class="field"><label for="ed-${f.name}">${esc(f.label)}</label>${f.options
+    ? `<select class="input" id="ed-${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(f.value) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`
+    : `<input class="input" id="ed-${f.name}" type="${f.type || "text"}"${f.inputmode ? ` inputmode="${f.inputmode}"` : ""}${f.maxlength ? ` maxlength="${f.maxlength}"` : ""}${f.max ? ` max="${esc(f.max)}"` : ""} value="${esc(f.value ?? "")}">`}</div>`;
+  const m = modal({ title, body: `${intro ? `<p class="muted" style="margin:0 0 12px">${intro}</p>` : ""}${fields.map(one).join("")}`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="ed-save">${esc(confirmText)}</button>` });
+  m.panel.querySelector("#ed-save").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    await save(Object.fromEntries(fields.map((f) => [f.name, m.panel.querySelector(`#ed-${f.name}`).value])));
+    m.close();
+  }));
+  m.panel.querySelector("input, select")?.focus();
+  return m;
+}
+
 // ---- tables
 // cols: [{ key, label, align: 'r'|'c', render(row) -> html/raw, sort(row) -> value | false, total(rows) -> html }]
 // onRow: makes rows clickable for mouse users AND adds a real button per row (rowLabel names it) so the

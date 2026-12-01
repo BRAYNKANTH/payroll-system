@@ -327,6 +327,55 @@ async function returnMany(db, user, body, scopeHub) {
   return { returned: pieces, sellers: rows.length, date };
 }
 
+// Change stock given to a seller: the pieces, the day or the note. Lowering is refused below what the seller has already sold, handed back or lost; raising is refused above what the hub holds.
+async function editIssue(db, user, id, body, scopeHub) {
+  const row = await db.get("SELECT i.*, s.hub FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id WHERE i.id = ?", Number(id));
+  if (!row) throw httpError(404, "That stock line was not found");
+  if (scopeHub && row.hub !== scopeHub) throw httpError(403, "Outside your hub");
+  const n = body.qty === undefined ? row.qty : qty(body.qty);
+  const now = sales.today();
+  const date = body.date ? String(body.date) : row.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw httpError(400, "date must be YYYY-MM-DD");
+  if (date > now) throw httpError(400, "You cannot give stock for a day that has not happened yet");
+  if (date !== row.date && date < sales.addDays(now, -ISSUE_DAYS_BACK)) throw httpError(400, `Stock can be recorded up to ${ISSUE_DAYS_BACK} days back`);
+  const note = body.note === undefined ? row.note : String(body.note || "").trim().slice(0, 200) || null;
+  await withUser(db, user.username, async (t) => {
+    for (const d of new Set([row.date, date])) if (await svc.isFinalized(t, d.slice(0, 7))) throw httpError(409, "That month is closed");
+    const diff = n - row.qty;
+    if (diff < 0) {
+      const have = Math.max(0, (await stockOf(t, row.employee_id, now)).get(key(row.product_id))?.left || 0);
+      if (have + diff < 0) throw httpError(409, `The seller has already sold, handed back or lost some of this stock: it can be lowered to ${row.qty - have} at the least`);
+    } else if (diff > 0) {
+      const left = Math.max(0, (await poolOf(t, row.hub)).get(key(row.product_id))?.left || 0);
+      if (diff > left) throw httpError(409, left ? `The hub has only ${left} more of this product to give` : "The hub has none of this product left to give");
+    }
+    await t.run("UPDATE stock_issues SET qty = ?, date = ?, note = ? WHERE id = ?", n, date, note, row.id);
+  }, { lockKey: "hub:" + row.hub });
+  return { id: Number(row.id), qty: n, date, note };
+}
+
+// Change a return: the pieces or the note. Raising is refused above what the seller holds; lowering is refused when the hub has already given those pieces out again.
+async function editReturn(db, user, id, body, scopeHub) {
+  const row = await db.get("SELECT r.*, s.hub FROM stock_returns r JOIN staff s ON s.employee_id = r.employee_id WHERE r.id = ?", Number(id));
+  if (!row) throw httpError(404, "That return was not found");
+  if (scopeHub && row.hub !== scopeHub) throw httpError(403, "Outside your hub");
+  const n = body.qty === undefined ? row.qty : qty(body.qty);
+  const note = body.note === undefined ? row.note : String(body.note || "").trim().slice(0, 200) || null;
+  await withUser(db, user.username, async (t) => {
+    if (await svc.isFinalized(t, row.date.slice(0, 7))) throw httpError(409, "That month is closed");
+    const diff = n - row.qty;
+    if (diff > 0) {
+      const have = Math.max(0, (await stockOf(t, row.employee_id, sales.today())).get(key(row.product_id))?.left || 0);
+      if (diff > have) throw httpError(409, `The seller holds only ${have} more of this product, so the return cannot be raised to ${n}`);
+    } else if (diff < 0) {
+      const left = Math.max(0, (await poolOf(t, row.hub)).get(key(row.product_id))?.left || 0);
+      if (-diff > left) throw httpError(409, "The hub has already given part of these pieces out again, so the return cannot be lowered");
+    }
+    await t.run("UPDATE stock_returns SET qty = ?, note = ? WHERE id = ?", n, note, row.id);
+  }, { lockKey: "hub:" + row.hub });
+  return { id: Number(row.id), qty: n, note };
+}
+
 // Undo a return recorded by mistake: the pieces go back to the seller. Refused when the hub has already given them out again.
 async function removeReturn(db, user, id, scopeHub) {
   const row = await db.get("SELECT r.*, s.hub FROM stock_returns r JOIN staff s ON s.employee_id = r.employee_id WHERE r.id = ?", Number(id));
@@ -643,4 +692,4 @@ async function removeBillLine(db, user, id) {
   return billState(db, user, { employee_id: line.employee_id, date: line.date, hub: line.hub });
 }
 
-module.exports = { editHubIssue, billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub, returnMany, removeReturn };
+module.exports = { editHubIssue, billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub, returnMany, removeReturn, editIssue, editReturn };

@@ -28,20 +28,22 @@ const NAV = [
   { group: "Overview" },
   { path: "/", label: "Dashboard", icon: "dashboard", page: "dashboard", perm: "read" },
   { path: "/team", label: "Team sales", icon: "chart", page: "team", perm: "read_team", roles: ["manager"] },
+  { path: "/help", label: "How do I…? (Help)", icon: "info", page: "help", perm: ["read", "read_team"] },
   { group: "Data entry" },
   { path: "/weekly", label: "Weekly sheet", icon: "calendar", page: "weekly", perm: "read" },
-  { path: "/products", label: "Products", icon: "box", page: "products", perm: "manage_products" },
-  { path: "/hub-stock", label: "Stock to hubs", icon: "warehouse", page: "hubsupply", perm: "manage_products" },
-  { path: "/stock-overview", label: "Hub stock", icon: "warehouse", page: "stockview", perm: "stock", hubOnly: true },
-  { path: "/morning", label: "Give stock", icon: "box", page: "morning", perm: "stock" },
   { path: "/daily", label: "Daily sheet", icon: "sheet", page: "daily", perm: "read" },
   { path: "/live", label: "Live sales", icon: "trend", page: "live", perm: ["read", "read_team"] },
   { path: "/handovers", label: "Cash handover", icon: "wallet", page: "handover", perm: "read" },
   { path: "/cashbook", label: "Cash book", icon: "wallet", page: "cashbook", perm: "read" },
-  { path: "/stock", label: "Stock count", icon: "box", page: "stock", perm: "read" },
-  { path: "/branch-stock", label: "Hub count sheet", icon: "store", page: "hubstock", perm: "read" },
-  { path: "/week-stock", label: "Weekly stock", icon: "warehouse", page: "weekstock", perm: "read" },
+  { group: "Stock" },
+  { path: "/products", label: "Products & office stock", icon: "box", page: "products", perm: "manage_products" },
+  { path: "/hub-stock", label: "Send stock to hubs", icon: "warehouse", page: "hubsupply", perm: "manage_products" },
+  { path: "/stock-overview", label: "Hub stock", icon: "warehouse", page: "stockview", perm: "stock", hubOnly: true },
+  { path: "/morning", label: "Give & collect stock", icon: "box", page: "morning", perm: "stock" },
   { path: "/damaged", label: "Damaged stock", icon: "box", page: "damaged", perm: "read" },
+  { path: "/week-stock", label: "Weekly stock check", icon: "warehouse", page: "weekstock", perm: "read" },
+  { path: "/branch-stock", label: "Monthly hub count", icon: "store", page: "hubstock", perm: "read" },
+  { path: "/stock", label: "Monthly seller count", icon: "box", page: "stock", perm: "read" },
   { group: "Payroll" },
   { path: "/payroll", label: "Payroll run", icon: "play", page: "payroll", perm: "view_pay" },
   { path: "/payslips", label: "Payslips", icon: "file", page: "payslips", perm: "view_pay" },
@@ -74,7 +76,7 @@ const WS_TABS = [
   { key: "overview", label: "Overview", page: "hub", perm: "read" },
   { key: "people", label: "People", page: "employees", perm: "read" },
   { key: "sales", label: "Sales", subs: [["", "Live sales", "live"], ["daily", "Daily sheet", "daily"], ["handover", "Cash handover", "handover"], ["cashbook", "Cash book", "cashbook"], ["bill", "Enter a bill", "bill"]] },
-  { key: "stock", label: "Stock", subs: [["", "Hub stock", "stockview"], ["give", "Give stock", "morning"], ["count", "Stock count", "stock"], ["sheet", "Hub count sheet", "hubstock"], ["week", "Weekly stock", "weekstock"], ["damaged", "Damaged", "damaged"]] },
+  { key: "stock", label: "Stock", subs: [["", "Hub stock", "stockview"], ["give", "Give & collect", "morning"], ["damaged", "Damaged", "damaged"], ["week", "Weekly check", "weekstock"], ["sheet", "Monthly hub count", "hubstock"], ["count", "Monthly seller count", "stock"]] },
   { key: "money", label: "Money", subs: [["", "Weekly sheet", "weekly"]] }, // a person's own take-outs (advances, personal minus) are recorded on the daily sheet inside the hub
 ];
 const SECTIONS = {
@@ -118,7 +120,7 @@ function menuItems() {
   } else if (can("read_team")) { // a manager
     add("/me", "Sell", "bag");
     add("/team", "Team sales", "chart", { short: "Team" });
-    if (can("stock")) { add("/stock-overview", "Hub stock", "warehouse", { short: "Stock" }); add("/morning", "Give stock", "box", { short: "Give" }); }
+    if (can("stock")) { add("/stock-overview", "Hub stock", "warehouse", { short: "Stock" }); add("/morning", "Give & collect stock", "box", { short: "Give" }); }
   }
   if (u.employee_id && (can("read") || !can("read_team")) && !(can("read") && canSell())) add("/me", "My page", "user");
   return out;

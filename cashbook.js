@@ -113,13 +113,8 @@ async function summary(db, { period, hub }) {
   return { period, hubs: out };
 }
 
-async function add(db, user, body) {
-  const hub = user.hub || String(body.hub || "");
-  if (!hub) throw httpError(400, "Choose the hub this entry is for");
-  if (user.hub && body.hub && body.hub !== user.hub) throw httpError(403, "You can only write in your own hub's cash book");
-  if (!(await db.get("SELECT 1 AS x FROM hubs WHERE code = ?", hub))) throw httpError(404, "Hub not found");
-  const kind = String(body.kind || "");
-  if (!KINDS[kind]) throw httpError(400, "Choose what kind of entry this is");
+// The day, amount, manager (for cash a manager took), category and note of an entry, checked. Used to add an entry and to change one.
+async function fields(db, hub, kind, body) {
   const date = String(body.date || sales.today());
   if (!DATE_RE.test(date) || isNaN(Date.parse(date))) throw httpError(400, "The date must look like 2026-11-18");
   const now = sales.today();
@@ -136,9 +131,31 @@ async function add(db, user, body) {
   }
   const category = String(body.category || "").trim().slice(0, 60) || (kind === "salary" ? "Salary" : kind === "draw" ? "Manager's salary" : kind === "expense" ? "Other" : null);
   const note = String(body.note || "").trim().slice(0, 200) || null;
+  return { date, amount, employeeId, category, note };
+}
+
+async function add(db, user, body) {
+  const hub = user.hub || String(body.hub || "");
+  if (!hub) throw httpError(400, "Choose the hub this entry is for");
+  if (user.hub && body.hub && body.hub !== user.hub) throw httpError(403, "You can only write in your own hub's cash book");
+  if (!(await db.get("SELECT 1 AS x FROM hubs WHERE code = ?", hub))) throw httpError(404, "Hub not found");
+  const kind = String(body.kind || "");
+  if (!KINDS[kind]) throw httpError(400, "Choose what kind of entry this is");
+  const { date, amount, employeeId, category, note } = await fields(db, hub, kind, body);
   if (await svc.isFinalized(db, date.slice(0, 7))) throw httpError(409, "That month is closed, so its cash book can no longer change");
   return num(await withUser(db, user.username, (t) => t.get(`INSERT INTO cash_book_entries (hub, date, kind, category, amount, note, created_by, employee_id) VALUES (?,?,?,?,?,?,?,?) RETURNING *`,
     hub, date, kind, category, amount, note, user.username, employeeId)));
+}
+
+// Change an entry (the kind stays): the day, amount, category, note and, for cash a manager took, the manager. Left out, a value stays as it was.
+async function edit(db, user, id, body) {
+  const row = await db.get("SELECT * FROM cash_book_entries WHERE id = ?", Number(id));
+  if (!row) throw httpError(404, "Entry not found");
+  if (user.hub && row.hub !== user.hub) throw httpError(403, "That entry belongs to another hub");
+  const merged = { date: body.date ?? row.date, amount: body.amount ?? Number(row.amount) / 100, category: body.category ?? row.category, note: body.note ?? row.note, employee_id: body.employee_id ?? row.employee_id };
+  const { date, amount, employeeId, category, note } = await fields(db, row.hub, row.kind, merged);
+  for (const d of new Set([row.date, date])) if (await svc.isFinalized(db, d.slice(0, 7))) throw httpError(409, "That month is closed, so its cash book can no longer change");
+  return num(await withUser(db, user.username, (t) => t.get("UPDATE cash_book_entries SET date = ?, amount = ?, category = ?, note = ?, employee_id = ? WHERE id = ? RETURNING *", date, amount, category, note, employeeId, row.id)));
 }
 
 async function remove(db, user, id) {
@@ -150,4 +167,4 @@ async function remove(db, user, id) {
   return { deleted: true };
 }
 
-module.exports = { summary, book, add, remove, KINDS, CATEGORIES };
+module.exports = { summary, book, add, edit, remove, KINDS, CATEGORIES };

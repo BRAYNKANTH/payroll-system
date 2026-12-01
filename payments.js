@@ -70,6 +70,20 @@ async function payMany(db, user, period, body) {
   });
 }
 
+// Change a payment: the amount, how it was paid, the day or the note. The payments of a month still cannot add up to more than the salary.
+async function edit(db, user, id, body) {
+  const row = await db.get("SELECT * FROM salary_payments WHERE id = ?", Number(id));
+  if (!row) throw httpError(404, "Payment not found");
+  const amount = body.amount === undefined ? Number(row.amount) : sales.rupees("Amount", body.amount);
+  if (amount <= 0) throw httpError(400, "Enter an amount above 0");
+  const { method, paidOn, note } = checkFields({ method: body.method ?? row.method, paid_on: body.paid_on ?? row.paid_on, note: body.note === undefined ? row.note : body.note });
+  return withUser(db, user.username, async (t) => {
+    const o = await owed(t, row.period, row.employee_id);
+    if (amount > o.left + Number(row.amount)) throw httpError(409, `Only Rs ${((o.left + Number(row.amount)) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })} can be paid in all for this month`);
+    return num(await t.get("UPDATE salary_payments SET amount = ?, method = ?, paid_on = ?, note = ? WHERE id = ? RETURNING *", amount, method, paidOn, note, row.id));
+  });
+}
+
 async function remove(db, user, id) {
   const row = await db.get("SELECT id FROM salary_payments WHERE id = ?", Number(id));
   if (!row) throw httpError(404, "Payment not found");
@@ -77,4 +91,4 @@ async function remove(db, user, id) {
   return { deleted: true };
 }
 
-module.exports = { list, record, payMany, remove, METHODS };
+module.exports = { list, record, payMany, edit, remove, METHODS };

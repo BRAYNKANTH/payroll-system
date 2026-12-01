@@ -848,6 +848,7 @@ const stripStaffLog = (r) => {
 const ACCESS_TABLES = ["session", "export", "view", "backup"];
 
 async function auditSearch(db, { table, key, user, from, to, action, limit = 300, noPay = false, noAccess = false } = {}) {
+  if (table === "changes") { table = ""; noAccess = true; } // "Changes only": leave out views, downloads and sign-ins
   const where = [];
   const args = [];
   if (noAccess) { where.push("table_name <> ALL(?::text[])"); args.push(ACCESS_TABLES); }
