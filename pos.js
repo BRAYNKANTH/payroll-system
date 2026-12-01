@@ -34,12 +34,16 @@ async function stockOf(db, employeeId, date) {
   // pieces of this seller's stock marked damaged (broken, expired) leave the stock like a sale, without any money
   const broken = await db.all(`SELECT product_id, SUM(CASE WHEN date = ? THEN qty ELSE 0 END) AS today, SUM(CASE WHEN date < ? THEN qty ELSE 0 END) AS before
     FROM stock_damage WHERE kind = 'seller' AND employee_id = ? AND date <= ? GROUP BY product_id`, date, date, employeeId, date);
+  // unsold pieces the seller handed back to the hub leave the seller's stock too
+  const handed = await db.all(`SELECT product_id, SUM(CASE WHEN date = ? THEN qty ELSE 0 END) AS today, SUM(CASE WHEN date < ? THEN qty ELSE 0 END) AS before
+    FROM stock_returns WHERE employee_id = ? AND date <= ? GROUP BY product_id`, date, date, employeeId, date);
   const out = new Map();
-  const slot = (id) => out.get(key(id)) || out.set(key(id), { product_id: Number(id), carried: 0, issued: 0, sold: 0, damaged: 0, left: 0 }).get(key(id));
+  const slot = (id) => out.get(key(id)) || out.set(key(id), { product_id: Number(id), carried: 0, issued: 0, sold: 0, damaged: 0, returned: 0, left: 0 }).get(key(id));
   for (const r of issued) { const x = slot(r.product_id); x.carried += num(r.before); x.issued += num(r.today); }
   for (const r of sold) { const x = slot(r.product_id); x.carried -= num(r.before); x.sold += num(r.today); }
   for (const r of broken) { const x = slot(r.product_id); x.carried -= num(r.before); x.damaged += num(r.today); }
-  for (const x of out.values()) x.left = x.carried + x.issued - x.sold - x.damaged;
+  for (const r of handed) { const x = slot(r.product_id); x.carried -= num(r.before); x.returned += num(r.today); }
+  for (const x of out.values()) x.left = x.carried + x.issued - x.sold - x.damaged - x.returned;
   return out;
 }
 
@@ -198,9 +202,19 @@ async function morning(db, { date, hub }) {
   const before = ids.length ? await db.all(`SELECT employee_id, product_id, SUM(qty) AS n FROM stock_issues WHERE date < ? AND employee_id = ANY(?::text[]) GROUP BY employee_id, product_id`, day, ids) : [];
   const soldBefore = ids.length ? await db.all(`SELECT employee_id, product_id, SUM(qty) AS n FROM sale_lines WHERE date < ? AND employee_id = ANY(?::text[]) GROUP BY employee_id, product_id`, day, ids) : [];
   const soldToday = ids.length ? await db.all(`SELECT employee_id, product_id, SUM(qty) AS n FROM sale_lines WHERE date = ? AND employee_id = ANY(?::text[]) GROUP BY employee_id, product_id`, day, ids) : [];
+  // pieces handed back to the hub or marked damaged leave the seller's stock too
+  const outBefore = ids.length ? await db.all(`SELECT employee_id, product_id, SUM(qty) AS n FROM (
+      SELECT employee_id, product_id, qty FROM stock_returns WHERE date < ? UNION ALL SELECT employee_id, product_id, qty FROM stock_damage WHERE kind = 'seller' AND date < ?) x
+    WHERE employee_id = ANY(?::text[]) GROUP BY employee_id, product_id`, day, day, ids) : [];
+  const outToday = ids.length ? await db.all(`SELECT employee_id, product_id, SUM(qty) AS n FROM (
+      SELECT employee_id, product_id, qty FROM stock_returns WHERE date = ? UNION ALL SELECT employee_id, product_id, qty FROM stock_damage WHERE kind = 'seller' AND date = ?) x
+    WHERE employee_id = ANY(?::text[]) GROUP BY employee_id, product_id`, day, day, ids) : [];
+  const handedToday = ids.length ? await db.all(`SELECT id, employee_id, product_id, qty FROM stock_returns WHERE date = ? AND employee_id = ANY(?::text[]) ORDER BY id`, day, ids) : [];
   const carried = new Map(); // "employee|product" -> pieces carried in
   for (const r of before) carried.set(r.employee_id + "|" + key(r.product_id), num(r.n));
   for (const r of soldBefore) carried.set(r.employee_id + "|" + key(r.product_id), (carried.get(r.employee_id + "|" + key(r.product_id)) || 0) - num(r.n));
+  for (const r of outBefore) carried.set(r.employee_id + "|" + key(r.product_id), (carried.get(r.employee_id + "|" + key(r.product_id)) || 0) - num(r.n));
+  const outNow = new Map(outToday.map((r) => [r.employee_id + "|" + key(r.product_id), num(r.n)]));
   const sold = new Map(soldToday.map((r) => [r.employee_id + "|" + key(r.product_id), num(r.n)]));
   const allHubs = await db.all(`SELECT code, name, status FROM hubs ${hub ? "WHERE code = ?" : ""} ORDER BY code`, ...(hub ? [hub] : []));
   const pools = {};
@@ -221,8 +235,10 @@ async function morning(db, { date, hub }) {
       const has = new Map(keep.map((c) => [String(c.product_id), c.qty]));
       for (const g of mine) has.set(String(g.product_id), (has.get(String(g.product_id)) || 0) + g.qty);
       for (const [k, n] of sold) if (k.startsWith(p.employee_id + "|")) { const pid = k.split("|")[1]; has.set(pid, (has.get(pid) || 0) - n); }
+      for (const [k, n] of outNow) if (k.startsWith(p.employee_id + "|")) { const pid = k.split("|")[1]; has.set(pid, (has.get(pid) || 0) - n); }
+      const returned = handedToday.filter((g) => g.employee_id === p.employee_id).map((g) => ({ id: Number(g.id), product_id: Number(g.product_id), product: pname.get(key(g.product_id)), qty: g.qty }));
       const left = [...has.entries()].filter(([, n]) => n > 0).map(([pid, n]) => ({ product_id: Number(pid), product: pname.get(pid), qty: n })).sort((a, b) => b.qty - a.qty);
-      return { employee_id: p.employee_id, name: p.name, hub: p.hub, staff_level: p.staff_level, team: teamOf(p, everyone), carried: keep, given: mine, left, sold_pieces: soldPieces };
+      return { employee_id: p.employee_id, name: p.name, hub: p.hub, staff_level: p.staff_level, team: teamOf(p, everyone), carried: keep, given: mine, returned, left, sold_pieces: soldPieces };
     }),
   };
   // One line per hub: its coacher (who gives the stock out), what is given today and who has none. The admin sees this instead of every seller.
@@ -274,6 +290,57 @@ async function giveMany(db, user, body, scopeHub) {
 // Give one seller their stock. `lines` is a list of { product_id, qty }.
 const give = (db, user, body, scopeHub) => giveMany(db, user, { date: body.date, note: body.note, rows: [{ employee_id: body.employee_id, lines: body.lines }] }, scopeHub);
 
+// The evening return: sellers hand their unsold pieces back to the hub. `rows` is a list of { employee_id, lines: [{ product_id, qty }] }, all or nothing.
+// A seller can only hand back what they hold. The pieces leave the seller's stock and go back into the hub's, ready to give out the next morning.
+async function returnMany(db, user, body, scopeHub) {
+  const rows = (Array.isArray(body.rows) ? body.rows : []).filter((r) => Array.isArray(r.lines) && r.lines.length);
+  if (!rows.length) throw httpError(400, "Choose at least one product to return");
+  const sellers = [];
+  for (const r of rows) sellers.push(await checkSeller(db, r.employee_id, scopeHub));
+  const hubs = [...new Set(sellers.map((x) => x.hub))];
+  if (hubs.length > 1) throw httpError(400, "Return stock to one hub at a time");
+  const now = sales.today();
+  const date = body.date ? String(body.date) : now;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw httpError(400, "date must be YYYY-MM-DD");
+  if (date > now) throw httpError(400, "You cannot record a return for a day that has not happened yet");
+  if (date < sales.addDays(now, -ISSUE_DAYS_BACK)) throw httpError(400, `Stock can be recorded up to ${ISSUE_DAYS_BACK} days back`);
+  const note = String(body.note || "").trim().slice(0, 200) || null;
+  let pieces = 0;
+  await withUser(db, user.username, async (t) => {
+    if (await svc.isFinalized(t, date.slice(0, 7))) throw httpError(409, "That month is closed");
+    for (const [k, r] of rows.entries()) {
+      const want = new Map(), names = new Map();
+      for (const l of r.lines) {
+        const p = await t.get("SELECT id, name FROM products WHERE id = ?", Number(l.product_id));
+        if (!p) throw httpError(400, "Choose products from the list");
+        want.set(key(p.id), (want.get(key(p.id)) || 0) + qty(l.qty)); names.set(key(p.id), p.name);
+      }
+      const have = await stockOf(t, sellers[k].employee_id, date);
+      for (const [pid, n] of want) {
+        const left = Math.max(0, have.get(pid)?.left || 0);
+        if (n > left) throw httpError(409, left ? `${sellers[k].name} holds only ${left} ${names.get(pid)}, so ${n} cannot be returned` : `${sellers[k].name} holds no ${names.get(pid)}`);
+        await t.run("INSERT INTO stock_returns (date, employee_id, product_id, qty, note, created_by) VALUES (?,?,?,?,?,?)", date, sellers[k].employee_id, Number(pid), n, note, user.username);
+        pieces += n;
+      }
+    }
+  }, { lockKey: "hub:" + hubs[0] });
+  return { returned: pieces, sellers: rows.length, date };
+}
+
+// Undo a return recorded by mistake: the pieces go back to the seller. Refused when the hub has already given them out again.
+async function removeReturn(db, user, id, scopeHub) {
+  const row = await db.get("SELECT r.*, s.hub FROM stock_returns r JOIN staff s ON s.employee_id = r.employee_id WHERE r.id = ?", Number(id));
+  if (!row) throw httpError(404, "That return was not found");
+  if (scopeHub && row.hub !== scopeHub) throw httpError(403, "Outside your hub");
+  await withUser(db, user.username, async (t) => {
+    if (await svc.isFinalized(t, row.date.slice(0, 7))) throw httpError(409, "That month is closed");
+    const left = Math.max(0, (await poolOf(t, row.hub)).get(key(row.product_id))?.left || 0);
+    if (left < row.qty) throw httpError(409, "The hub has already given part of these pieces out again, so the return cannot be undone");
+    await t.run("DELETE FROM stock_returns WHERE id = ?", row.id);
+  }, { lockKey: "hub:" + row.hub });
+  return { deleted: true };
+}
+
 // Take back a line of stock that was given by mistake. Refused when the seller has already sold it.
 async function takeBack(db, user, id, scopeHub) {
   const row = await db.get("SELECT i.id, i.date, i.employee_id, i.product_id, i.qty FROM stock_issues i WHERE i.id = ?", Number(id));
@@ -294,10 +361,12 @@ async function poolOf(db, hub) {
   const got = await db.all("SELECT product_id, SUM(qty) AS n FROM hub_issues WHERE hub = ? GROUP BY product_id", hub);
   const out = await db.all("SELECT i.product_id, SUM(i.qty) AS n FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id WHERE s.hub = ? GROUP BY i.product_id", hub);
   const broken = await db.all("SELECT product_id, SUM(qty) AS n FROM stock_damage WHERE kind = 'hub' AND hub = ? GROUP BY product_id", hub);
+  const back = await db.all("SELECT r.product_id, SUM(r.qty) AS n FROM stock_returns r JOIN staff s ON s.employee_id = r.employee_id WHERE s.hub = ? GROUP BY r.product_id", hub);
   const pool = new Map();
   const slot = (id) => pool.get(key(id)) || pool.set(key(id), { product_id: Number(id), received: 0, given: 0, damaged: 0, left: 0 }).get(key(id));
   for (const r of got) slot(r.product_id).received += num(r.n);
   for (const r of out) slot(r.product_id).given += num(r.n);
+  for (const r of back) slot(r.product_id).given -= num(r.n); // what the sellers handed back is no longer with them
   for (const r of broken) slot(r.product_id).damaged += num(r.n);
   for (const x of pool.values()) x.left = x.received - x.given - x.damaged;
   return pool;
@@ -574,4 +643,4 @@ async function removeBillLine(db, user, id) {
   return billState(db, user, { employee_id: line.employee_id, date: line.date, hub: line.hub });
 }
 
-module.exports = { editHubIssue, billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub };
+module.exports = { editHubIssue, billState, billFor, removeBillLine, state, sell, sellMany, undo, endOfDay, morning, give, giveMany, stockOverview, takeBack, stockOf, poolOf, hubSupply, giveToHub, takeFromHub, returnMany, removeReturn };

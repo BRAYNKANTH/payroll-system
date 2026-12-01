@@ -58,15 +58,15 @@ export default {
             <tbody>${g.people.map((x) => html`<tr data-emp="${x.employee_id}">
               <th scope="row" class="name"><b>${x.name}</b><div class="faint text-sm fw-400">${x.employee_id} · ${levelLabel(x.staff_level)}</div></th>
               <td data-label="Has now">${(x.left || []).length ? html`<div class="mc-chips">${x.left.slice(0, 4).map((c) => html`<span class="mc-chip">${c.qty} × ${c.product}</span>`)}${x.left.length > 4 ? html`<span class="muted">+${x.left.length - 4} more</span>` : ""}</div>` : html`<span class="mc-chip out">Nothing</span>`}</td>
-              <td data-label="Given ${isToday ? 'today' : 'this day'}">${x.given.length ? html`<div class="mc-chips">${x.given.map((y) => html`<span class="mc-chip given">${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-del="${y.id}" aria-label="Take back ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : html`<span class="muted">Nothing yet</span>`}</td>
-              ${canGive ? html`<td class="r give-cell"><button type="button" class="btn sm primary" data-give="${x.employee_id}">${icon("plus")} Give stock</button></td>` : ""}</tr>`)}</tbody></table></div>
+              <td data-label="Given ${isToday ? 'today' : 'this day'}">${x.given.length ? html`<div class="mc-chips">${x.given.map((y) => html`<span class="mc-chip given">${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-del="${y.id}" aria-label="Take back ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : html`<span class="muted">Nothing yet</span>`}${(x.returned || []).length ? html`<div class="mc-chips" style="margin-top:4px">${x.returned.map((y) => html`<span class="mc-chip">Returned ${y.qty} × ${y.product}${canGive ? html`<button type="button" class="mc-x" data-unret="${y.id}" aria-label="Undo the return of ${y.qty} ${y.product} from ${x.name}">${icon("x")}</button>` : ""}</span>`)}</div>` : ""}</td>
+              ${canGive ? html`<td class="r give-cell"><button type="button" class="btn sm primary" data-give="${x.employee_id}">${icon("plus")} Give stock</button>${(x.left || []).length ? html` <button type="button" class="btn sm" data-return="${x.employee_id}">Return unsold</button>` : ""}</td>` : ""}</tr>`)}</tbody></table></div>
         </details>`)}`
         : html`<div class="card">${emptyState("No sellers here yet", "Add distributors, supervisors or managers to this hub first.", "users")}</div>`;
 
     el.innerHTML = html`
       <div class="page-head">
-        <div><h1>${overview ? "Morning stock" : "Give stock"}</h1><p>${overview ? "Each hub's coacher gives the stock out to the sellers. Here you see every hub, its coacher, what the hub holds and how much has been given out." : "Sellers keep their stock from day to day, so you only top up the ones who need more."}</p></div>
-        <div class="actions">${exportButtons("stock-given", { period: state.period, hub: scopeHub() })}${overview ? "" : html`<a class="btn" href="/stock-overview" data-link>${icon("box")} Hub stock</a>`}</div>
+        <div><h1>${overview ? "Morning stock" : "Give stock"}</h1><p>${overview ? "Each hub's coacher gives the stock out to the sellers. Here you see every hub, its coacher, what the hub holds and how much has been given out." : "Give stock in the morning. In the evening press Return unsold to take back what was not sold; anything not returned stays with the seller for tomorrow."}</p></div>
+        <div class="actions">${exportButtons("stock-given", { period: state.period, hub: scopeHub() })}${overview ? "" : html`${canGive && d.sellers.some((x) => (x.left || []).length) ? html`<button type="button" class="btn" id="return-all">${icon("refresh")} Return unsold (evening)</button>` : ""}<a class="btn" href="/stock-overview" data-link>${icon("box")} Hub stock</a>`}</div>
       </div>
       <div class="daybar mb-4">
         <div class="row daynav" style="gap:8px;align-items:center">
@@ -96,6 +96,40 @@ export default {
       if (!(await confirmDialog({ title: "Take this stock back?", message: "It is removed from the seller's stock. This only works while they have not sold it.", confirmText: "Take back", danger: true }))) return;
       await busy(b, async () => { await del(`/api/stock-issues/${b.dataset.del}`); toast("Stock taken back"); await this.render(ctx); });
     }));
+
+    $$("[data-unret]", el).forEach((b) => (b.onclick = async () => {
+      if (!(await confirmDialog({ title: "Undo this return?", message: "The pieces go back to the seller. This only works while the hub has not given them out again.", confirmText: "Undo return" }))) return;
+      await busy(b, async () => { await del(`/api/stock-returns/${b.dataset.unret}`); toast("Return undone"); await this.render(ctx); });
+    }));
+
+    // The evening return: for each seller, the pieces they still hold (all filled in). Tick the sellers who came back and change a number when
+    // they bring back fewer than they hold. The pieces leave the seller and go back into the hub's stock.
+    const returnDrawer = (people, ticked) => {
+      const dr = drawer({
+        title: people.length === 1 ? `Return unsold: ${people[0].name}` : "Return unsold stock",
+        body: `<p class="muted" style="margin-top:0">${label(day)}. The pieces go back to the hub's stock. Fill in fewer if the seller brings back less.</p>
+          ${people.length > 1 ? `<div class="row" style="margin-bottom:8px"><button type="button" class="btn sm" id="rt-all">Tick everyone</button><button type="button" class="btn sm" id="rt-none">Untick all</button></div>` : ""}
+          <ul class="give-list" role="list">${people.map((x) => `<li data-rt="${x.employee_id}" style="display:block"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="rt-on" ${ticked ? "checked" : ""}><b>${esc(x.name)}</b><span class="muted">${esc(x.employee_id)}</span></label>
+            <div style="margin:6px 0 0 26px;display:grid;gap:6px">${x.left.map((c) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${esc(c.product)} <span class="muted">holds ${c.qty}</span></span>
+              <input class="input rt-qty" style="width:80px" inputmode="numeric" maxlength="5" data-pid="${c.product_id}" data-max="${c.qty}" value="${c.qty}" aria-label="Pieces of ${esc(c.product)} returned by ${esc(x.name)}"></label>`).join("")}</div></li>`).join("")}</ul>`,
+        foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="rt-save">Return to hub</button>`,
+      });
+      const P = dr.panel;
+      $("#rt-all", P)?.addEventListener("click", () => $$(".rt-on", P).forEach((c) => (c.checked = true)));
+      $("#rt-none", P)?.addEventListener("click", () => $$(".rt-on", P).forEach((c) => (c.checked = false)));
+      P.addEventListener("input", (e) => { if (e.target.classList?.contains("rt-qty")) e.target.value = e.target.value.replace(/\D/g, ""); });
+      $("#rt-save", P).onclick = (e) => busy(e.currentTarget, async () => {
+        const rows = $$("[data-rt]", P).filter((li) => $(".rt-on", li).checked).map((li) => ({ employee_id: li.dataset.rt,
+          lines: $$(".rt-qty", li).map((i) => ({ product_id: Number(i.dataset.pid), qty: Number(i.value) || 0 })).filter((l) => l.qty > 0) })).filter((r) => r.lines.length);
+        if (!rows.length) throw new Error("Tick a seller and enter the pieces they brought back");
+        const over = $$(".rt-on", P).some((c) => c.checked && [...$$(".rt-qty", c.closest("li"))].some((i) => Number(i.value) > Number(i.dataset.max)));
+        if (over) throw new Error("A seller cannot return more than they hold");
+        const r = await post("/api/stock-returns", { date: day, rows });
+        toast(`${r.returned} pieces returned to the hub`); dr.close(); await this.render(ctx);
+      });
+    };
+    $("#return-all")?.addEventListener("click", () => returnDrawer(d.sellers.filter((x) => (x.left || []).length), false));
+    $$("[data-return]", el).forEach((b) => (b.onclick = () => returnDrawer([d.sellers.find((q) => q.employee_id === b.dataset.return)], true)));
 
     // Giving stock works like a till: search a product, tap it to add it, set the quantity, then give.
     $$("[data-give]", el).forEach((b) => (b.onclick = () => {

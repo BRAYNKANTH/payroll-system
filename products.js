@@ -154,7 +154,9 @@ async function usage(db, id) {
   const given = await db.all(`SELECT s.hub, SUM(i.qty) AS n FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id WHERE i.product_id = ? GROUP BY s.hub`, p.id);
   const soldBy = await db.all(`SELECT s.hub, SUM(l.qty) AS n FROM sale_lines l JOIN staff s ON s.employee_id = l.employee_id WHERE l.product_id = ? GROUP BY s.hub`, p.id);
   const dmg = await db.all(`SELECT kind, hub, SUM(qty) AS n FROM stock_damage WHERE product_id = ? GROUP BY kind, hub`, p.id);
+  const handed = await db.all(`SELECT s.hub, SUM(r.qty) AS n FROM stock_returns r JOIN staff s ON s.employee_id = r.employee_id WHERE r.product_id = ? GROUP BY s.hub`, p.id);
   const givenBy = new Map(given.map((r) => [r.hub, Number(r.n)])), soldIn = new Map(soldBy.map((r) => [r.hub, Number(r.n)]));
+  for (const r of handed) givenBy.set(r.hub, (givenBy.get(r.hub) || 0) - Number(r.n)); // handed back to the hub: no longer with the sellers
   const hubDamaged = new Map(dmg.filter((r) => r.kind === "hub").map((r) => [r.hub, Number(r.n)]));
   const hubs = sent.map((h) => ({ code: h.code, name: h.name, sent: Number(h.sent), given: givenBy.get(h.code) || 0, sold: soldIn.get(h.code) || 0,
     in_hub: Number(h.sent) - (givenBy.get(h.code) || 0) - (hubDamaged.get(h.code) || 0) }));
@@ -180,7 +182,7 @@ async function remove(db, id, user, { force = false } = {}) {
   try {
     await withUser(db, user, async (t) => {
       if (u.used) await require("./recovery").keepProduct(t, p, user); // kept whole, so it can be restored
-      for (const table of ["hub_week_counts", "stock_damage", "sale_lines", "stock_issues", "hub_issues", "product_receipts"]) await t.run(`DELETE FROM ${table} WHERE product_id = ?`, p.id);
+      for (const table of ["hub_week_counts", "stock_damage", "sale_lines", "stock_returns", "stock_issues", "hub_issues", "product_receipts"]) await t.run(`DELETE FROM ${table} WHERE product_id = ?`, p.id);
       await t.run("DELETE FROM products WHERE id = ?", p.id);
     }, { lockKey: "office-stock" });
   } catch (err) {

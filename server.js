@@ -213,6 +213,8 @@ function createHandler(dbReady) {
     // Stock is managed only by the hub's own coacher: giving it out, taking it back and counting it. The office sends stock to hubs and looks at the rest.
     ["POST", /^\/api\/stock-issues\/bulk$/, "stock", ({ user, body }) => pos.giveMany(database, user, body, coacherOnly(user))],
     ["POST", /^\/api\/stock-issues$/, "stock", ({ user, body }) => pos.give(database, user, body, coacherOnly(user))],
+    ["POST", /^\/api\/stock-returns$/, "stock", ({ user, body }) => pos.returnMany(database, user, body, coacherOnly(user))],
+    ["DELETE", /^\/api\/stock-returns\/(\d+)$/, "stock", ({ user, m }) => pos.removeReturn(database, user, m[1], coacherOnly(user))],
     ["DELETE", /^\/api\/stock-issues\/(\d+)$/, "stock", ({ user, m }) => pos.takeBack(database, user, m[1], coacherOnly(user))],
     // Cash handover: the coacher hands the day's cash to the office (at least 90% of the day's sales); the admin approves it.
     ["GET", /^\/api\/handovers\/day$/, "read", ({ user, q }) => handover.day(database, { date: q.get("date") || undefined, hub: user.hub || q.get("hub") || undefined })],

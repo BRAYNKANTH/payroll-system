@@ -318,6 +318,19 @@ CREATE TABLE IF NOT EXISTS stock_issues (
 );
 CREATE INDEX IF NOT EXISTS stock_issues_emp ON stock_issues (employee_id, date);
 
+-- Unsold stock a seller hands back to the hub (usually in the evening). It leaves the seller's stock and goes back into the hub's.
+CREATE TABLE IF NOT EXISTS stock_returns (
+  id          bigserial PRIMARY KEY,
+  date        text NOT NULL ${DATE_CHECK("date")},
+  employee_id text NOT NULL REFERENCES staff(employee_id),
+  product_id  bigint NOT NULL REFERENCES products(id),
+  qty         integer NOT NULL CHECK (qty > 0),
+  note        text,
+  created_by  text NOT NULL,
+  created_at  text NOT NULL DEFAULT ${NOW}
+);
+CREATE INDEX IF NOT EXISTS stock_returns_emp ON stock_returns (employee_id, date);
+
 -- Stock the office (the admin) sends to a hub. What a hub holds is everything sent to it minus everything its coacher has given to sellers.
 CREATE TABLE IF NOT EXISTS hub_issues (
   id         bigserial PRIMARY KEY,
@@ -615,6 +628,7 @@ const AUDITED = {
   loans:       { key: "id", period: null },
   products:    { key: "id", period: null },
   stock_issues: { key: "id", period: "date" },
+  stock_returns: { key: "id", period: "date" },
   hub_issues:  { key: "id", period: "date" },
   cash_handovers: { key: "id", period: null },
   cash_book_entries: { key: "id", period: "date" },
