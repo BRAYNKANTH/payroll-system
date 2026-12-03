@@ -92,6 +92,11 @@ function chrome() {
   a.setAttribute("href", me ? "/shop/profile" : "/shop/account");
   $("#foot-name").textContent = BRAND;
   $("#foot-line").innerHTML = shop.phone ? `Questions? Call <a href="${telHref(shop.phone)}">${esc(shop.phone)}</a>` : "";
+  // the bottom tab bar (phones): the open tab, the cart count and where Account leads
+  const view0 = route(), tabOf = { list: "list", orders: "orders", account: "account", profile: "account", cart: "cart", checkout: "cart", thanks: "list" }[view0];
+  document.querySelectorAll("#tabbar [data-tab]").forEach((t) => { const on = t.dataset.tab === tabOf; t.classList.toggle("on", on); on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"); });
+  $("#tab-acct").setAttribute("href", me ? "/shop/profile" : "/shop/account");
+  const tc = $("#tab-count"); tc.textContent = n; tc.hidden = !n;
   const bar = $("#cartbar"), view = route();
   if (n && view === "list") {
     bar.hidden = false;
@@ -407,6 +412,20 @@ function refreshView(id) {
   pview.innerHTML = sheetHtml(p);
   (pview.querySelector(`[data-act="${keep}"]`) || pview.querySelector('[data-act="inc"]') || pview.querySelector('[data-act="add"]'))?.focus();
 }
+// pull the sheet down to close it, as on an iPhone: only from the top of the sheet, and it springs back if not pulled far enough
+let pull = null;
+pview.addEventListener("touchstart", (e) => { pull = pview.scrollTop <= 0 && e.touches.length === 1 ? { y: e.touches[0].clientY, dy: 0 } : null; }, { passive: true });
+pview.addEventListener("touchmove", (e) => {
+  if (!pull) return;
+  pull.dy = e.touches[0].clientY - pull.y;
+  if (pull.dy > 0) { pview.style.transition = "none"; pview.style.transform = `translateY(${pull.dy}px)`; } else pull.dy = 0;
+}, { passive: true });
+pview.addEventListener("touchend", () => {
+  if (!pull) return;
+  const far = pull.dy > 110; pull = null;
+  pview.style.transition = "transform .25s cubic-bezier(.2,.8,.2,1)"; pview.style.transform = far ? "translateY(100%)" : "";
+  if (far) setTimeout(() => { pview.close(); pview.style.transform = ""; pview.style.transition = ""; }, 220);
+});
 pview.addEventListener("click", (e) => { if (e.target === pview) pview.close(); }); // a tap on the dim area behind the sheet closes it
 
 // ---------------------------------------------------------------- routing

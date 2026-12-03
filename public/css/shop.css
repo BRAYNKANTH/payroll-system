@@ -471,3 +471,51 @@ a.touch { display: inline-block; padding: 12px 4px; margin: -6px 0; }
   .pv-body .price { font: 700 1.35rem var(--sans); }
   .pv-desc { font-size: .9rem; line-height: 1.5; }
 }
+
+/* ---------------------------------------------------------------- phone: an iPhone-style finish
+   Frosted glass bars, a tab bar at the thumb, the phone's own system font (SF on an iPhone), soft rounded cards, a springy press, and a
+   sheet with a grab handle that can be pulled down. Wide screens keep the classic look. */
+.tabbar { display: none; }
+@media (max-width: 640px) {
+  :root { --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif; --serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif; --spring: cubic-bezier(.34, 1.56, .64, 1); }
+  body { background: #f2f1ed; -webkit-tap-highlight-color: transparent; }
+  main { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+  /* one slim frosted header: name and search on one row; the account and cart live in the tab bar */
+  .bar { grid-template-columns: auto 1fr; align-items: center; padding: calc(6px + env(safe-area-inset-top)) 12px 8px; background: rgba(11,29,58,.8); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: .5px solid rgba(255,255,255,.18); }
+  .bar-end { display: none; }
+  .hsearch { grid-column: 2; grid-row: 1; border-radius: 10px; background: rgba(255,255,255,.94); }
+  .hsearch input { min-height: 36px; }
+  .hsearch button { width: 40px; background: transparent; color: var(--ink-3); }
+  .brand { font-weight: 700; letter-spacing: -.2px; }
+  /* the tab bar */
+  .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: rgba(250,248,242,.82); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); border-top: .5px solid rgba(60,60,67,.29); }
+  .tabbar a { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0 2px; min-height: 44px; color: #8a8f9a; text-decoration: none; font: 500 .66rem/1.2 var(--sans); letter-spacing: .1px; transition: transform .25s var(--spring), color .2s; }
+  .tabbar svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .tabbar a.on { color: var(--navy); } .tabbar a.on svg { stroke: var(--navy); fill: var(--gold-soft); stroke-width: 1.9; }
+  .tabbar a:active { transform: scale(.88); }
+  .tabbar i { position: absolute; top: 0; left: 50%; margin-left: 5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #d93a3a; color: #fff; font: 700 .64rem/17px var(--sans); text-align: center; font-style: normal; box-shadow: 0 0 0 2px rgba(250,248,242,.95); }
+  .tabbar i[hidden] { display: none; }
+  /* the cart bar floats just above the tab bar */
+  .cartbar { bottom: calc(62px + env(safe-area-inset-bottom)); left: 10px; right: 10px; border-radius: 16px; background: rgba(11,29,58,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: .5px solid rgba(228,196,110,.45); }
+  .has-bar main { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .foot, .has-bar .foot { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  /* soft rounded cards, a springy press */
+  .card { border: 0; border-radius: 14px; box-shadow: 0 .5px 1px rgba(0,0,0,.06), 0 6px 16px -8px rgba(11,29,58,.2); transition: transform .25s var(--spring); }
+  .card:active { transform: scale(.985); }
+  .btn, .step button { transition: transform .22s var(--spring), background .2s, color .2s; }
+  .btn:active { transform: scale(.96); }
+  .card .btn, .step { border-radius: 10px; }
+  .card .btn.primary { background: var(--navy); }
+  .step { border-radius: 10px; }
+  .trust { background: rgba(255,255,255,.7); border: 0; box-shadow: 0 .5px 1px rgba(0,0,0,.06); }
+  .sum, .panel, .lines, .ord, .authbox, .empty { border: 0; border-radius: 14px; box-shadow: 0 .5px 1px rgba(0,0,0,.06), 0 6px 16px -10px rgba(11,29,58,.18); }
+  .input { border: .5px solid rgba(60,60,67,.3); border-radius: 10px; background: #fff; }
+  .page h1, .tools h2 { font-weight: 700; letter-spacing: -.4px; }
+  .tools h2::after, .page h1::after { display: none; }
+  .price, .cline-price, .line-sum { font-weight: 700; letter-spacing: -.2px; }
+  /* the product sheet: a grab handle, deeper corners, and room for the home indicator */
+  .pview { border-radius: 20px 20px 0 0; background: #fbfaf6; }
+  .pv-in::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: rgba(255,255,255,.85); box-shadow: 0 0 0 .5px rgba(0,0,0,.12); z-index: 3; }
+  .pv-x { background: rgba(255,255,255,.85); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 0; top: 14px; }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) { .card:active, .btn:active, .tabbar a:active { transform: none; } }
