@@ -74,6 +74,7 @@ const picById = (id, name) => { const p = id && product(id); return p ? pic(p, {
 const ICON = {
   search: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
   cash: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v.01M18 14.5v.01"/></svg>`,
+  cashSm: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/></svg>`,
   phone: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>`,
   truck: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h11v10H2zM13 9h4l4 4v3h-8"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>`,
 };
@@ -107,7 +108,7 @@ function action(p) {
     ? `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${q}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`
     : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.name)} to cart">Add to cart</button>`;
 }
-const card = (p, i = 0) => `<li class="card" data-p="${p.id}" style="--i:${Math.min(i, 11)}">${pic(p)}<div class="card-body"><h3>${esc(p.name)}</h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
+const card = (p, i = 0) => `<li class="card" data-p="${p.id}" style="--i:${Math.min(i, 11)}">${pic(p)}<div class="card-body"><h3><button type="button" class="pv-link" data-act="view" data-id="${p.id}">${esc(p.name)}</button></h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
 const SORTS = { name: "Name, A to Z", low: "Price, low to high", high: "Price, high to low" };
 function visible() {
   const rows = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query.toLowerCase()));
@@ -195,7 +196,7 @@ function viewCheckout() {
           <label class="choice"><input type="radio" name="pay" checked> <span><b>Cash on delivery</b><small>Pay in cash when your order arrives.</small></span></label></section>
         <section class="box"><h2 class="step-h"><span class="n">3</span> Review items</h2>
           <ul class="rlines">${items().map(({ p, qty }) => `<li>${pic(p, { soon: false })}<div><b>${esc(p.name)}</b><span class="hint">${qty} × ${money(p.price)}</span></div><b>${money(p.price * qty)}</b></li>`).join("")}</ul>
-          <a href="/shop/cart" data-nav>Change items</a></section>
+          <a class="touch" href="/shop/cart" data-nav>Change items</a></section>
       </div>
       <aside class="box side" aria-label="Order summary"><button class="btn gold block" type="submit" id="send">Place your order</button>
         <p class="hint small center">By placing your order you agree that we phone you to confirm it.</p>
@@ -376,6 +377,38 @@ function viewProfile() {
   });
 }
 
+// ---------------------------------------------------------------- the product sheet
+// Tapping a product's picture or name opens its details: a large picture, the full description, the price and the same add / quantity buttons.
+// On a phone it rises from the bottom like an app sheet; on a larger screen it is a centred panel.
+const pview = $("#pview");
+function sheetHtml(p) {
+  return `<div class="pv-in" data-p="${p.id}">
+    <button type="button" class="pv-x" data-act="close-view" aria-label="Close">×</button>
+    ${pic(p)}
+    <div class="pv-body">
+      <h2 id="pv-name">${esc(p.name)}</h2>
+      <div class="price">${money(p.price)}</div>
+      <p class="pv-desc">${p.description ? esc(p.description) : "No description yet. Phone us if you would like to know more."}</p>
+      <p class="green">${ICON.cashSm} Pay in cash when your order arrives</p>
+      <div class="add">${action(p)}</div>
+      ${count() ? `<a class="btn gold block" href="/shop/cart" data-nav>View cart · ${money(total())}</a>` : ""}
+    </div></div>`;
+}
+function openView(id) {
+  const p = product(id); if (!p) return;
+  pview.innerHTML = sheetHtml(p);
+  if (!pview.open) pview.showModal();
+}
+// the sheet and the grid card behind it stay in step with the cart
+function refreshView(id) {
+  if (!pview.open) return;
+  const p = product(id), slot = pview.querySelector(`[data-p="${id}"]`); if (!p || !slot) return;
+  const keep = document.activeElement?.dataset?.act;
+  pview.innerHTML = sheetHtml(p);
+  (pview.querySelector(`[data-act="${keep}"]`) || pview.querySelector('[data-act="inc"]') || pview.querySelector('[data-act="add"]'))?.focus();
+}
+pview.addEventListener("click", (e) => { if (e.target === pview) pview.close(); }); // a tap on the dim area behind the sheet closes it
+
 // ---------------------------------------------------------------- routing
 function route() {
   const p = location.pathname.replace(/\/+$/, "");
@@ -399,9 +432,12 @@ window.addEventListener("popstate", () => draw({ focus: true }));
 // ---------------------------------------------------------------- clicks
 function addToCart(id, qty) { cart[id] = Math.min(100, (cart[id] || 0) + qty); }
 document.addEventListener("click", async (e) => {
+  const thumb = e.target.closest(".grid .card .thumb"); // a tap on a card's picture opens the product sheet
+  if (thumb) { openView(thumb.closest(".card").dataset.p); return; }
   const link = e.target.closest("a[data-nav]");
   if (link && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) {
     e.preventDefault();
+    if (pview.open) pview.close();
     if (link.hasAttribute("data-clear")) { query = ""; $("#hq").value = ""; }
     if (link.dataset.next) { try { sessionStorage.setItem("wec.next", link.dataset.next); } catch { /* none */ } }
     go(link.getAttribute("href")); return;
@@ -409,6 +445,8 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id;
+  if (act === "view") { openView(id); return; }
+  if (act === "close-view") { pview.close(); return; }
   if (act === "signout") {
     await api("POST", "/api/shop/logout", {}).catch(() => {});
     me = null; say("Signed out"); go("/shop"); return;
@@ -438,9 +476,10 @@ document.addEventListener("click", async (e) => {
   save();
   say(cart[id] ? `${p.name}: ${cart[id]} in your cart` : `${p.name} removed from your cart`);
   if (route() === "list") { // only this card changes, so the page does not jump
+    refreshView(id);
     const slot = main.querySelector(`[data-p="${id}"] .add`);
     if (slot) {
-      slot.innerHTML = action(p); (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus();
+      slot.innerHTML = action(p); if (!pview.open) (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus();
       if (act === "add") { const c = slot.closest(".card"); c.classList.remove("added"); void c.offsetWidth; c.classList.add("added"); }
     }
     chrome();
