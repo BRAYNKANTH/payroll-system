@@ -229,6 +229,9 @@ async function refresh() {
   if (gone.length) { gone.forEach((id) => delete cart[id]); save(); }
   draw();
 }
+// The home address shows the shop to everyone; someone already signed in to the staff system is sent on to it. (The sign-in cookie cannot be read here,
+// so the server is asked. A visitor gets "no user" and stays; any failure also just leaves them in the shop.)
+if (location.pathname === "/") api("GET", "/api/auth/state").then((s) => { if (s.user) location.replace("/home"); }).catch(() => {});
 refresh().catch((e) => {
   main.innerHTML = `<div class="page"><div class="empty"><h2>The shop could not load</h2><p>Please check your internet connection and try again.</p><button class="btn primary" id="retry" type="button">Try again</button><p class="hint">${esc(e.message)}</p></div></div>`;
   $("#retry").onclick = () => location.reload();

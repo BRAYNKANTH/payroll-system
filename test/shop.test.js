@@ -144,6 +144,7 @@ test("HTTP: the shop is open to everyone, orders are for the admin, / follows th
     assert.match(await page("/shop"), /<title>Shop/);
     assert.match(await page("/shop/cart", sid), /<title>Shop/);
     assert.match(await page("/login"), /<title>Payroll/);
+    assert.match(await page("/home"), /<title>Payroll/); // where the shop sends a signed-in person on the host
     assert.match(await page("/employees"), /<title>Payroll/);
   } finally { srv.close(); }
 });

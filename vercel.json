@@ -12,11 +12,6 @@
     },
     {
       "source": "/",
-      "has": [{ "type": "cookie", "key": "sid" }],
-      "destination": "/app.html"
-    },
-    {
-      "source": "/",
       "destination": "/shop.html"
     },
     {

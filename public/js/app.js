@@ -676,7 +676,8 @@ export async function boot() {
   else [state.hubs, state.settings] = await Promise.all([get("/api/hubs"), get("/api/settings")]);
   if (state.user.hub) state.hub = state.user.hub;
   else if (state.hub && !state.hubs.some((h) => h.code === state.hub)) state.hub = "";
-  if (location.pathname === "/login") history.replaceState({}, "", "/"); // signed in: /login is only the sign-in address
+  // Signed in: /login is only the sign-in address, and /home is where the shop sends staff who open the home address (the host may show the shop there).
+  if (location.pathname === "/login" || location.pathname === "/home") history.replaceState({}, "", "/");
   shell();
   await render();
   refreshOrders();
