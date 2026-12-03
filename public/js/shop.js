@@ -4,8 +4,10 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+const BRAND = "wec.lk";     // the shop goes by its web address, not the full company name
+
 const main = $("#main");
-let shop = null;            // what /api/shop/catalog returned
+let shop = null;           // what /api/shop/catalog returned
 let me = null;              // the signed-in customer, or null
 let cart = load();          // product id -> pieces
 let query = "";             // the header search
@@ -80,11 +82,11 @@ function chrome() {
   $("#cart-count").textContent = n;
   $("#cart-count").classList.toggle("zero", !n);
   $("#cart-btn").setAttribute("aria-label", n ? `Your cart, ${plural(n, "item", "items")}` : "Your cart, empty");
-  $("#brand-name").textContent = shop.company || "Shop";
+  $("#brand-name").textContent = BRAND;
   const a = $("#acct-link");
   a.innerHTML = me ? `<small>Hello, ${esc(me.name.split(" ")[0])}</small><b>Account</b>` : `<small>Hello, sign in</small><b>Account</b>`;
   a.setAttribute("href", me ? "/shop/profile" : "/shop/account");
-  $("#foot-name").textContent = shop.company || "";
+  $("#foot-name").textContent = BRAND;
   $("#foot-line").innerHTML = shop.phone ? `Questions? Call <a href="${telHref(shop.phone)}">${esc(shop.phone)}</a>` : "";
   const bar = $("#cartbar"), view = route();
   if (n && view === "list") {
@@ -110,12 +112,12 @@ function visible() {
 }
 
 function viewList() {
-  document.title = `${shop.company || "Shop"} · Order online`;
+  document.title = `${BRAND} · Order online`;
   const shown = visible(), searching = !!query;
   main.innerHTML = `
     ${searching ? "" : `<section class="hero" aria-labelledby="h">
       <div class="eyebrow">Order online</div>
-      <h1 id="h">${esc(shop.company || "Our shop")}</h1>
+      <h1 id="h">${esc(BRAND)}</h1>
       <p>Choose what you need, see the price and send your order. ${esc(shop.note || "")}</p>
       <div class="hero-row"><a class="btn gold" href="#products">Shop the products</a>${shop.phone ? `<a class="btn light" href="${telHref(shop.phone)}">Call ${esc(shop.phone)}</a>` : ""}</div>
     </section>
@@ -142,7 +144,7 @@ const stepper = (p, qty) => `<div class="step" role="group" aria-label="${esc(p.
 const summaryRows = () => `<div class="sum-row"><span>Items (${count()})</span><span>${money(total())}</span></div><div class="sum-row"><span>Payment</span><span>Cash on delivery</span></div>`;
 
 function viewCart() {
-  document.title = `Your cart · ${shop.company || "Shop"}`;
+  document.title = `Your cart · ${BRAND}`;
   const list = items();
   if (!list.length) {
     main.innerHTML = `<div class="page"><div class="empty"><h2>Your cart is empty</h2><p>Add a product to start your order.</p><a class="btn primary" href="/shop" data-nav>Continue shopping</a>${me ? "" : `<p class="hint" style="margin-top:14px"><a href="/shop/account" data-nav>Sign in</a> to see your saved details and orders.</p>`}</div></div>`;
@@ -169,7 +171,7 @@ function viewCart() {
 
 // ---------------------------------------------------------------- checkout
 function viewCheckout() {
-  document.title = `Checkout · ${shop.company || "Shop"}`;
+  document.title = `Checkout · ${BRAND}`;
   if (!count() || !shop.open) return go("/shop/cart", true);
   let draft = {}; try { draft = JSON.parse(sessionStorage.getItem("wec.draft") || "{}"); } catch { /* none */ }
   const v = (k, fallback = "") => esc(draft[k] ?? fallback);
@@ -236,7 +238,7 @@ function clearErrors(form) {
 
 // ---------------------------------------------------------------- thanks
 function viewThanks() {
-  document.title = `Order received · ${shop.company || "Shop"}`;
+  document.title = `Order received · ${BRAND}`;
   let last = null; try { last = JSON.parse(sessionStorage.getItem("wec.last") || "null"); } catch { /* none */ }
   if (!last) return go("/shop", true);
   main.innerHTML = `<div class="page"><div class="done">
@@ -259,8 +261,8 @@ function afterSignIn() {
 function viewAccount() {
   if (me) return go("/shop/profile", true);
   const creating = new URLSearchParams(location.search).has("new");
-  document.title = `${creating ? "Create account" : "Sign in"} · ${shop.company || "Shop"}`;
-  main.innerHTML = `<div class="auth"><a class="auth-brand" href="/shop" data-nav>${esc(shop.company || "Shop")}</a>
+  document.title = `${creating ? "Create account" : "Sign in"} · ${BRAND}`;
+  main.innerHTML = `<div class="auth"><a class="auth-brand" href="/shop" data-nav>${esc(BRAND)}</a>
     <div class="box authbox"><h1>${creating ? "Create account" : "Sign in"}</h1>
       <div id="alert" class="alert" role="alert" hidden></div>
       <form id="af" novalidate>
@@ -272,7 +274,7 @@ function viewAccount() {
         <button class="btn gold block" type="submit" id="go">${creating ? "Create your account" : "Sign in"}</button>
         <p class="hint small">${creating ? "We use your mobile number to find your orders. We never share it." : "Forgot your password? Please phone us and we will help."}</p>
       </form></div>
-    <div class="divider"><span>${creating ? "Already have an account?" : `New to ${esc(shop.company || "our shop")}?`}</span></div>
+    <div class="divider"><span>${creating ? "Already have an account?" : `New to ${esc(BRAND)}?`}</span></div>
     <a class="btn block" href="${creating ? "/shop/account" : "/shop/account?new=1"}" data-nav>${creating ? "Sign in" : "Create your account"}</a></div>`;
   const form = $("#af");
   form.addEventListener("submit", async (ev) => {
@@ -308,7 +310,7 @@ function track(o) {
 }
 async function viewOrders() {
   if (!me) { try { sessionStorage.setItem("wec.next", "orders"); } catch { /* none */ } return go("/shop/account", true); }
-  document.title = `Your orders · ${shop.company || "Shop"}`;
+  document.title = `Your orders · ${BRAND}`;
   main.innerHTML = `<div class="wide"><h1 class="plain">Your Orders</h1><div class="boot"><div class="spin" role="img" aria-label="Loading"></div></div></div>`;
   let orders;
   try { orders = await api("GET", "/api/shop/my/orders"); } catch (e) { if (e.status === 401) { me = null; chrome(); return go("/shop/account", true); } main.innerHTML = `<div class="page"><div class="alert">${esc(e.message)}</div></div>`; return; }
@@ -339,7 +341,7 @@ async function viewOrders() {
 // ---------------------------------------------------------------- Your Account
 function viewProfile() {
   if (!me) return go("/shop/account", true);
-  document.title = `Your account · ${shop.company || "Shop"}`;
+  document.title = `Your account · ${BRAND}`;
   main.innerHTML = `<div class="page"><h1 class="plain">Your Account</h1>
     <div class="tiles"><a class="tile" href="/shop/orders" data-nav><b>Your Orders</b><span>Track, cancel or buy again</span></a>
       <a class="tile" href="/shop/cart" data-nav><b>Your Cart</b><span>${count() ? plural(count(), "item", "items") + " waiting" : "Empty"}</span></a>
