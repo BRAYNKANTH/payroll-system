@@ -420,17 +420,15 @@ a.touch { display: inline-block; padding: 12px 4px; margin: -6px 0; }
   .hlink { padding: 2px 8px; }
   .hlink small { font-size: .66rem; } .hlink b { font-size: .84rem; }
   .cart-count { min-width: 18px; height: 18px; font: 600 .66rem/18px var(--sans); top: -2px; }
-  .hero { border-radius: 14px; padding: 18px 16px; margin-bottom: 10px; }
-  .hero h1 { font-size: 1.6rem; margin-bottom: 6px; }
-  .hero p { font-size: .9rem; margin-bottom: 14px; }
-  .eyebrow { font-size: .62rem; margin-bottom: 8px; }
-  .hero-row { gap: 8px; }
+  /* the big banner is not shown on a phone: the products come first (the heading stays for screen readers) */
+  .hero { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; box-shadow: none; border: 0; }
   .btn { min-height: 40px; padding: 0 16px; font-size: .9rem; }
-  .trust { grid-template-columns: repeat(3, 1fr); border-radius: 12px; margin-bottom: 14px; }
-  .trust > div, .trust > div:first-child, .trust > div:last-child { flex-direction: column; text-align: center; gap: 4px; padding: 10px 4px; border-radius: 0; }
+  /* the three promises become one thin line */
+  .trust { grid-template-columns: repeat(3, 1fr); border-radius: 8px; margin-bottom: 10px; box-shadow: none; }
+  .trust > div, .trust > div:first-child, .trust > div:last-child { justify-content: center; text-align: center; padding: 7px 2px; border-radius: 0; }
   .trust > div + div { border-top: 0; border-left: 1px solid var(--hair); }
-  .trust svg { width: 22px; height: 22px; }
-  .trust b { font-size: .74rem; line-height: 1.25; } .trust span { display: none; }
+  .trust svg, .trust span { display: none; }
+  .trust b { font-size: .7rem; line-height: 1.2; }
   .tools { margin-bottom: 10px; gap: 8px 12px; align-items: center; }
   .tools h2 { font-size: 1.15rem; } .tools h2::after { margin-top: 5px; width: 32px; height: 2px; }
   .tools .sub { font-size: .78rem; margin-top: 2px; }
