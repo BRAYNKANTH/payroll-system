@@ -15,6 +15,27 @@ function split(priceCents, costCents) {
   return { seller, manager, company, profit: company - costCents, margin: priceCents ? (company - costCents) / priceCents : 0 };
 }
 
+// A shop photo is made small in the browser (about 800 px wide, JPEG) before it is saved, so phone photos of several MB are fine.
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error(`${file.name}: choose a JPEG, PNG or WebP picture`);
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.82);
+}
+// Which product a picture file is for, from its name: "Shine.jpg" or "shine (1).png" is Shine. Exact match first; else the one product whose name
+// the file name contains (or the other way round). If that is not one clear product, no guess is made and the person chooses.
+const key = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "");
+function matchProduct(fileName, rows) {
+  const k = key(fileName.replace(/\.[a-z0-9]+$/i, "").replace(/\s*\(\d+\)\s*$/, ""));
+  if (!k) return null;
+  const exact = rows.filter((p) => key(p.name) === k);
+  if (exact.length === 1) return exact[0];
+  const near = rows.filter((p) => { const n = key(p.name); return n.length >= 3 && k.length >= 3 && (k.includes(n) || n.includes(k)); });
+  return near.length === 1 ? near[0] : null;
+}
+
 export default {
   filters: false, // this page has no use for the hub and month bar, so it is not shown
   title: "Products & office stock",
@@ -28,7 +49,7 @@ export default {
     el.innerHTML = html`
       <div class="page-head">
         <div><h1>Products &amp; office stock</h1><p>Add products, set prices and record stock received in the office. What the company sells. Of every sale the workers get ${workers} (${pct(s.seller, 0)} to the seller, ${pct(s.manager, 0)} to their manager). The company keeps the rest, and the purchase price comes out of that.</p></div>
-        <div class="actions">${exportButtons("products")}<button class="btn" id="deleted-products">Deleted products</button><button class="btn" id="import">${icon("upload")} Import from Excel</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div>
+        <div class="actions">${exportButtons("products")}<button class="btn" id="deleted-products">Deleted products</button><button class="btn" id="photos">${icon("upload")} Upload photos</button><button class="btn" id="import">${icon("upload")} Import from Excel</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div>
       </div>
       <div class="card"><div class="card-body flush" id="list"></div></div>`;
 
@@ -47,7 +68,7 @@ export default {
         { key: "profit", label: "Profit per unit", align: "r", render: (p) => html`<b class="${p.profit < 0 ? "neg" : ""}">${money(p.profit)}</b>` },
         { key: "margin", label: "Of the price", align: "r", render: (p) => html`<span class="${p.profit < 0 ? "neg" : ""}">${pct(p.margin, 1)}</span>` },
         { key: "status", label: "Status", render: (p) => badge(p.status) },
-        { key: "in_shop", label: "In the shop", render: (p) => (p.status === "active" && p.in_shop ? badge("green", "Shown") : badge("plain", "Hidden")) },
+        { key: "in_shop", label: "In the shop", render: (p) => html`${p.status === "active" && p.in_shop ? badge("green", "Shown") : badge("plain", "Hidden")} <span class="muted text-sm">${p.has_image ? "photo" : "no photo"}</span>` },
         // Small buttons: add stock to this product, or delete it. They sit inside the row but do not open the edit panel.
         { key: "", label: "", sort: false, render: (p) => html`<span class="row-tools"><button type="button" class="btn sm" data-add-stock="${p.id}" aria-label="Add stock to ${p.name}">${icon("plus")} Stock</button>
           <button type="button" class="btn sm danger-ghost" data-del-product="${p.id}" aria-label="Delete ${p.name}">${icon("trash")}</button></span>` },
@@ -214,12 +235,7 @@ export default {
           const file = ev.target.files[0]; ev.target.value = "";
           if (!file) return;
           if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Choose a JPEG, PNG or WebP picture");
-          const bmp = await createImageBitmap(file);
-          const k = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
-          const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-          const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
-          const data = c.toDataURL("image/jpeg", 0.82);
-          await put(`/api/products/${p.id}/image`, { data });
+          await put(`/api/products/${p.id}/image`, { data: await shrink(file) });
           p.has_image = true;
           if (p.status === "active" && p.in_shop) showPhoto(true); else { box.innerHTML = `<div class="ph">Photo saved<br>(hidden)</div>`; delBtn.hidden = false; }
           toast("Photo saved");
@@ -253,6 +269,40 @@ export default {
     // 1. download the sample template and fill it in   2. choose the file: every row is checked and shown   3. import (only when no row has an error)
     const base64 = (buf) => { let s = ""; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
     const ACTION = { new: ["green", "New"], update: ["amber", "Update"], same: ["plain", "No change"], skip: ["plain", "Ignored"], error: ["red", "Error"] };
+    // ---------------------------------------------------------------- many shop photos at once
+    // Choose the picture files; each is matched to a product by its file name, the match can be changed, and nothing is saved until Save.
+    $("#photos").onclick = () => {
+      const without = rows.filter((p) => !p.has_image).length;
+      const d = drawer({
+        title: "Upload product photos",
+        body: html`<p class="muted" style="margin:0 0 12px">Name each picture after its product, for example <b>Shine.jpg</b>, then choose all the pictures together. Each one is matched to a product below; change any that are wrong. Nothing is saved until you press Save. ${without ? `${without} of ${rows.length} products have no photo yet.` : "Every product has a photo."}</p>
+          <input type="file" id="ph-many" class="input" accept="image/jpeg,image/png,image/webp" multiple style="max-width:420px;padding-top:6px" aria-label="Choose the product pictures">
+          <ul class="till-lines" role="list" id="ph-list" style="margin:14px 0 0"></ul>`.toString(),
+        foot: `<button class="btn" data-close>Close</button><button class="btn primary" id="ph-save" disabled>Save photos</button>`,
+      });
+      const list = $("#ph-list", d.panel), save = $("#ph-save", d.panel);
+      let files = [];
+      const options = (sel) => `<option value="">Do not save this one</option>${rows.map((p) => `<option value="${p.id}" ${String(sel?.id) === String(p.id) ? "selected" : ""}>${esc(p.name)}${p.has_image ? " (has a photo)" : ""}</option>`).join("")}`;
+      const count = () => { const n = [...list.querySelectorAll("select")].filter((s) => s.value).length; save.disabled = !n; save.textContent = n ? `Save ${n} ${n === 1 ? "photo" : "photos"}` : "Save photos"; };
+      $("#ph-many", d.panel).onchange = (e) => {
+        files = [...e.target.files];
+        list.innerHTML = files.map((f, i) => `<li><img src="${URL.createObjectURL(f)}" alt="" width="48" height="48" style="object-fit:cover;border-radius:8px"><div class="tl-main"><b>${esc(f.name)}</b><select class="input sm" data-i="${i}" aria-label="Product for ${esc(f.name)}">${options(matchProduct(f.name, rows))}</select></div></li>`).join("");
+        list.addEventListener("change", count);
+        count();
+      };
+      save.onclick = (e) => busy(e.currentTarget, async () => {
+        const jobs = [...list.querySelectorAll("select")].filter((s) => s.value).map((s) => ({ file: files[Number(s.dataset.i)], id: s.value }));
+        let ok = 0; const failed = [];
+        for (const j of jobs) {
+          save.textContent = `Saving ${ok + failed.length + 1} of ${jobs.length}…`;
+          try { await put(`/api/products/${j.id}/image`, { data: await shrink(j.file) }); ok++; } catch (err) { failed.push(`${j.file.name}: ${err.message}`); }
+        }
+        if (failed.length) toast(`${ok} saved. ${failed.length} failed: ${failed.join("; ")}`, "warn"); else toast(`${ok} ${ok === 1 ? "photo" : "photos"} saved. They show in the shop now.`);
+        d.close();
+        await reload();
+      });
+    };
+
     $("#import").onclick = () => {
       const d = drawer({
         title: "Import products from Excel",
