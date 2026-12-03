@@ -3234,3 +3234,13 @@ html.fx .org-toggle { animation: none; }
 .shop-photo { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .shop-photo img, .shop-photo .ph { width: 88px; height: 88px; border-radius: 10px; object-fit: cover; background: var(--surface-3); border: 1px solid var(--border); display: grid; place-items: center; color: var(--text-3); font-size: .8rem; text-align: center; }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+
+/* editing a shop order */
+.eo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.eo-list li { display: grid; grid-template-columns: 1fr 84px 120px auto; gap: 10px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.eo-name { font-weight: 600; align-self: center; text-transform: capitalize; }
+.eo-f { display: grid; gap: 4px; font-size: .78rem; color: var(--text-3); }
+.eo-f .input { min-height: 40px; padding: 6px 10px; }
+.eo-total { display: flex; justify-content: space-between; padding-top: 12px; font-size: 1.05rem; }
+.eo-add { margin-top: 12px; }
+@media (max-width: 560px) { .eo-list li { grid-template-columns: 1fr 1fr; } .eo-name { grid-column: 1 / -1; } }

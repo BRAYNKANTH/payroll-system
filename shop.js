@@ -123,7 +123,8 @@ async function listOrders(db, { status, limit } = {}) {
   const rows = status && status !== "all"
     ? await db.all("SELECT * FROM shop_orders WHERE status = ? ORDER BY id DESC LIMIT ?", status, n)
     : await db.all("SELECT * FROM shop_orders ORDER BY id DESC LIMIT ?", n);
-  return withLines(db, rows);
+  // The office also sees whether the customer ordered with an account or as a guest.
+  return (await withLines(db, rows)).map((o) => ({ ...o, has_account: o.customer_id !== null && o.customer_id !== undefined }));
 }
 
 // Orders with their lines (what was ordered, at the price of that day). Used by the office and by a customer's own order list.
@@ -157,4 +158,64 @@ async function setOrderStatus(db, id, body, user) {
   return { id: o.id, status };
 }
 
-module.exports = { catalog, image, placeOrder, listOrders, withLines, counts, setOrderStatus, setImage, removeImage, orderNo, cleanPhone, STATUSES };
+// The office corrects an order that is still open (new or confirmed): the customer's details and the lines. A line keeps the price it had unless the
+// office types another one (a discount, say); a product added now takes today's price. The total is always worked out here.
+async function editOrder(db, id, body, user) {
+  const o = await db.get("SELECT * FROM shop_orders WHERE id = ?", Number(id));
+  if (!o) throw httpError(404, "Order not found");
+  if (o.status !== "new" && o.status !== "confirmed") throw httpError(409, o.status === "delivered" ? "A delivered order cannot be changed" : "Put this order back as new before changing it");
+
+  const name = body.customer_name === undefined ? o.customer_name : text(body.customer_name, "the customer's name", { min: 2, max: 80 });
+  const phone = body.phone === undefined ? o.phone : cleanPhone(body.phone);
+  if (!phone) throw httpError(400, "Please enter a phone number, for example 077 123 4567");
+  const address = body.address === undefined ? o.address : text(body.address, "the delivery address", { min: 8, max: 300 });
+  const district = body.district === undefined ? o.district : text(body.district, "the town or district", { max: 60 }) || null;
+  const note = body.note === undefined ? o.note : text(body.note, "the customer's note", { max: 300 }) || null;
+  const staffNote = body.staff_note === undefined ? o.staff_note : text(body.staff_note, "the office note", { max: 300 }) || null;
+
+  const old = await db.all("SELECT product_id, name, unit_price FROM shop_order_lines WHERE order_id = ?", o.id);
+  const oldBy = new Map(old.filter((l) => l.product_id !== null).map((l) => [Number(l.product_id), l]));
+  let wanted = null;
+  if (body.items !== undefined) {
+    if (!Array.isArray(body.items) || !body.items.length) throw httpError(400, "An order needs at least one product. To drop the whole order, cancel it instead");
+    if (body.items.length > MAX_LINES) throw httpError(400, `An order can have up to ${MAX_LINES} different products`);
+    wanted = new Map();
+    for (const it of body.items) {
+      const pid = Number(it?.product_id), qty = Number(it?.qty);
+      if (!Number.isInteger(pid) || pid < 1) throw httpError(400, "One of the lines is not a product");
+      if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw httpError(400, `Quantities must be whole numbers from 1 to ${MAX_QTY}`);
+      const price = it.price === undefined || it.price === null || it.price === "" ? undefined : Number(it.price);
+      if (price !== undefined && (!Number.isInteger(price) || price < 0 || price > 1e10)) throw httpError(400, "A price is not valid");
+      const prev = wanted.get(pid);
+      wanted.set(pid, { qty: (prev?.qty || 0) + qty, price: price ?? prev?.price });
+    }
+  }
+
+  return withUser(db, user, async (t) => {
+    let total = Number(o.total);
+    if (wanted) {
+      const lines = [];
+      total = 0;
+      for (const [pid, w] of wanted) {
+        if (w.qty > MAX_QTY) throw httpError(400, `Quantities must be whole numbers from 1 to ${MAX_QTY}`);
+        const had = oldBy.get(pid);
+        let lineName, price;
+        if (had) { lineName = had.name; price = w.price ?? Number(had.unit_price); } // an old line keeps its name and price
+        else {
+          const p = await t.get("SELECT id, name, list_price FROM products WHERE id = ? AND status = 'active'", pid);
+          if (!p) throw httpError(409, "One of the products is not available any more");
+          lineName = p.name; price = w.price ?? Number(p.list_price);
+        }
+        lines.push({ pid, lineName, price, qty: w.qty });
+        total += price * w.qty;
+      }
+      await t.run("DELETE FROM shop_order_lines WHERE order_id = ?", o.id);
+      for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, product_id, name, unit_price, qty) VALUES (?,?,?,?,?)", o.id, l.pid, l.lineName, l.price, l.qty);
+    }
+    await t.run("UPDATE shop_orders SET customer_name = ?, phone = ?, address = ?, district = ?, note = ?, staff_note = ?, total = ?, updated_by = ?, updated_at = now_iso() WHERE id = ?",
+      name, phone, address, district, note, staffNote, total, user, o.id);
+    return { id: Number(o.id), total };
+  });
+}
+
+module.exports = { catalog, image, placeOrder, listOrders, withLines, counts, setOrderStatus, editOrder, setImage, removeImage, orderNo, cleanPhone, STATUSES };

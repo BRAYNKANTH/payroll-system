@@ -218,6 +218,7 @@ function createHandler(dbReady) {
     // The office works through the orders, and gives products a photo and a description for the shop.
     ["GET", /^\/api\/orders\/counts$/, "manage_orders", () => shop.counts(database)],
     ["GET", /^\/api\/orders$/, "manage_orders", ({ q }) => shop.listOrders(database, { status: q.get("status") || undefined, limit: q.get("limit") })],
+    ["PUT", /^\/api\/orders\/(\d+)\/edit$/, "manage_orders", ({ user, body, m }) => shop.editOrder(database, m[1], body, user.username)],
     ["PUT", /^\/api\/orders\/(\d+)$/, "manage_orders", ({ user, body, m }) => shop.setOrderStatus(database, m[1], body, user.username)],
     ["PUT", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, body, m }) => shop.setImage(database, m[1], body, user.username)],
     ["DELETE", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, m }) => shop.removeImage(database, m[1], user.username)],

@@ -96,6 +96,60 @@ test("the office moves an order through its stages, and each change is in the au
   assert.deepEqual(trail.map((t) => [t.action, t.changed_by]), [["create", "shop"], ["update", "owner"], ["update", "owner"]]);
 });
 
+test("the office can correct an open order: details, quantities, prices and products; the total follows", async () => {
+  const { d, vim, shine } = await setup();
+  await shop.placeOrder(d, { ...customer, items: [{ product_id: vim.id, qty: 2 }] });
+  const id = (await shop.listOrders(d))[0].id;
+  assert.equal((await shop.listOrders(d))[0].has_account, false, "a guest order");
+  // change the phone and address, raise Vim to 3, add Shine at today's price
+  await products.update(d, vim.id, { list_price: 900 }, "owner"); // the old line must keep the price it was ordered at
+  await shop.editOrder(d, id, { phone: "071 222 3334", address: "5 Hospital Road, Jaffna", items: [{ product_id: vim.id, qty: 3 }, { product_id: shine.id, qty: 1 }] }, "owner");
+  let [o] = await shop.listOrders(d);
+  assert.deepEqual([o.phone, o.address, o.total], ["0712223334", "5 Hospital Road, Jaffna", 3 * 50000 + 125050]);
+  assert.deepEqual(o.items.map((l) => [l.name, l.qty, l.price]), [["Vim", 3, 50000], ["Shine", 1, 125050]]);
+  // a typed price (a discount) is honoured; a line can be dropped but not all of them
+  await shop.editOrder(d, id, { items: [{ product_id: shine.id, qty: 2, price: 100000 }] }, "owner");
+  [o] = await shop.listOrders(d);
+  assert.deepEqual([o.total, o.items.length], [200000, 1]);
+  await assert.rejects(() => shop.editOrder(d, id, { items: [] }, "owner"), /at least one product/);
+  await assert.rejects(() => shop.editOrder(d, id, { items: [{ product_id: shine.id, qty: 0 }] }, "owner"), /Quantities/);
+  await assert.rejects(() => shop.editOrder(d, id, { items: [{ product_id: 9999, qty: 1 }] }, "owner"), /not available/);
+  await assert.rejects(() => shop.editOrder(d, id, { phone: "12ab" }, "owner"), /phone number/);
+  assert.equal((await shop.listOrders(d))[0].total, 200000, "a refused edit changes nothing");
+  // only open orders can be edited
+  await shop.setOrderStatus(d, id, { status: "delivered" }, "owner");
+  await assert.rejects(() => shop.editOrder(d, id, { note: "x" }, "owner"), /delivered order cannot/);
+  await shop.setOrderStatus(d, id, { status: "cancelled" }, "owner");
+  await assert.rejects(() => shop.editOrder(d, id, { note: "x" }, "owner"), /back as new/);
+  await assert.rejects(() => shop.editOrder(d, 9999, {}, "owner"), /not found/);
+  const trail = await d.all("SELECT action, changed_by FROM audit_log WHERE table_name = 'shop_orders' ORDER BY id");
+  assert.ok(trail.filter((t) => t.action === "update" && t.changed_by === "owner").length >= 2, "each edit is in the audit trail");
+});
+
+test("HTTP: editing an order needs the admin, and an account order is marked", async () => {
+  const { d, vim } = await setup();
+  const srv = createServer(d).listen(0, "127.0.0.1");
+  await new Promise((r) => srv.once("listening", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const call = (method, p, body, cookie) => fetch(base + p, { method, body: body && JSON.stringify(body), headers: { "Content-Type": "application/json", "X-Requested-With": "fetch", ...(cookie ? { Cookie: cookie } : {}) } });
+  try {
+    const reg = await call("POST", "/api/shop/register", { name: "Kala Devi", phone: "0771234567", password: "kala-pass-1", password2: "kala-pass-1" });
+    const csid = reg.headers.get("set-cookie").split(";")[0];
+    await call("POST", "/api/shop/orders", { ...customer, items: [{ product_id: vim.id, qty: 1 }] }, csid);
+    await call("POST", "/api/shop/orders", { ...customer, items: [{ product_id: vim.id, qty: 1 }] });
+    assert.equal((await call("PUT", "/api/orders/1/edit", { note: "x" })).status, 401);
+    assert.equal((await call("PUT", "/api/orders/1/edit", { note: "x" }, csid)).status, 401, "a customer cannot edit orders");
+    const sid = (await call("POST", "/api/auth/login", { username: "owner", password: "owner-pass-1" })).headers.get("set-cookie").split(";")[0];
+    const list = await (await call("GET", "/api/orders", null, sid)).json();
+    assert.deepEqual(list.map((o) => o.has_account).sort(), [false, true]);
+    const mine = list.find((o) => o.has_account);
+    assert.equal((await call("PUT", `/api/orders/${mine.id}/edit`, { items: [{ product_id: vim.id, qty: 4 }] }, sid)).status, 200);
+    const seen = await (await call("GET", "/api/shop/my/orders", null, csid)).json();
+    assert.equal(seen[0].total, 4 * 50000, "the customer sees the corrected order");
+    assert.equal("has_account" in seen[0], false);
+  } finally { srv.close(); }
+});
+
 test("a product photo must be a real JPEG, PNG or WebP, and only shows while the product is in the shop", async () => {
   const { d, vim } = await setup();
   await assert.rejects(() => shop.setImage(d, vim.id, { data: Buffer.from("not a picture at all").toString("base64") }, "owner"), /not a JPEG/);
