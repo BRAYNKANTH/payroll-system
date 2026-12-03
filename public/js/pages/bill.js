@@ -24,7 +24,7 @@ export default {
       return;
     }
     const asHub = state.user.hub ? {} : { hub }; // the admin names the hub in each request
-    const now = today(), oldest = addDays(now, -14);
+    const now = today(), oldest = state.user.hub ? addDays(now, -14) : "2000-01-01"; // the admin may go back to any day of an open month
     // Opened from a row of the daily sheet (?seller=…&date=…): take the person and the day, then clear the address so the page keeps its own choices.
     const qp = new URLSearchParams(location.search);
     if (qp.get("seller")) {

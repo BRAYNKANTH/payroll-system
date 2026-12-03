@@ -587,11 +587,12 @@ async function takeFromHub(db, user, id) {
 // day's business is the bill's total. The day is the office's entry (not waiting for confirmation).
 const BILL_DAYS_BACK = 14;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const billDate = (raw) => {
+// The coacher may go 14 days back; the admin (no hub of their own) may enter a bill for any earlier day of a month that is still open.
+const billDate = (raw, user) => {
   const date = String(raw || sales.today());
   if (!DATE_RE.test(date) || isNaN(Date.parse(date))) throw httpError(400, "The date must look like 2026-11-18");
   if (date > sales.today()) throw httpError(400, "You cannot enter a day that has not happened yet");
-  if (date < sales.addDays(sales.today(), -BILL_DAYS_BACK)) throw httpError(400, `A bill can be entered up to ${BILL_DAYS_BACK} days back`);
+  if (user?.hub && date < sales.addDays(sales.today(), -BILL_DAYS_BACK)) throw httpError(400, `A bill can be entered up to ${BILL_DAYS_BACK} days back`);
   return date;
 };
 // The hub's coacher enters for their own hub; the admin names the hub. (Both may enter and correct the sellers' daily sales.)
@@ -605,7 +606,7 @@ const hubOf = (user, asked) => {
 // The sellers of the hub with what each sold that day, and for the chosen seller: products with the stock left, today's lines and the day.
 async function billState(db, user, { employee_id, date: rawDate, hub: askedHub } = {}) {
   const hub = hubOf(user, askedHub);
-  const date = billDate(rawDate);
+  const date = billDate(rawDate, user);
   const sellers = (await db.all(`SELECT s.employee_id, s.name, s.staff_level, s.upline_id FROM staff s WHERE ${sellersWhere} AND s.hub = ? ORDER BY lower(s.name)`, hub)).map((s) => ({ ...s }));
   const dayRows = new Map((await db.all("SELECT d.employee_id, d.business_amount, d.settled_amount FROM daily_log d JOIN staff s USING (employee_id) WHERE d.date = ? AND s.hub = ?", date, hub))
     .map((r) => [r.employee_id, r]));
@@ -634,7 +635,7 @@ async function billState(db, user, { employee_id, date: rawDate, hub: askedHub }
 async function billFor(db, user, body) {
   const hub = hubOf(user, body.hub);
   const s = await checkSeller(db, body.employee_id, hub);
-  const date = billDate(body.date);
+  const date = billDate(body.date, user);
   const want = new Map();
   for (const it of Array.isArray(body.items) ? body.items : []) {
     const id = Number(it.product_id);

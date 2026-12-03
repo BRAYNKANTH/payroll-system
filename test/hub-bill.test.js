@@ -135,3 +135,16 @@ test("the admin can enter and correct a seller's bill too, for any hub", async (
   assert.equal(await day(d, "D1", date), undefined);
   await assert.rejects(() => pos.billState(d, ADMIN, { date }), /Choose the hub/);
 });
+
+test("the admin may enter a bill for a day older than 14 days; the coacher may not", async () => {
+  const { d, shine } = await setup();
+  const old = sales.addDays(sales.today(), -30);
+  const item = { employee_id: "D1", date: old, items: [{ product_id: shine, qty: 1 }] };
+  await assert.rejects(() => pos.billFor(d, COACH, item), /14 days back/);
+  // The admin gets past the date rule; this old day only stops on stock, because the seller held none that long ago.
+  await assert.rejects(() => pos.billFor(d, ADMIN, { ...item, hub: "H1" }), /no Shine left\. Give them stock first/);
+  const st = await pos.billState(d, ADMIN, { employee_id: "D1", date: old, hub: "H1" });
+  assert.equal(st.date, old);
+  await assert.rejects(() => pos.billState(d, COACH, { employee_id: "D1", date: old }), /14 days back/);
+  await assert.rejects(() => pos.billFor(d, ADMIN, { ...item, hub: "H1", date: sales.addDays(sales.today(), 1) }), /not happened/, "the future stays closed to everyone");
+});
