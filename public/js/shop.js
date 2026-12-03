@@ -66,7 +66,7 @@ function art(p) {
 // A product's picture: the real photo when there is one, else the sample.
 const pic = (p, { soon = true } = {}) => `<div class="thumb">${p.image
   ? `<img src="/api/shop/image/${p.id}?v=${encodeURIComponent(p.image)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="400" height="300">`
-  : `${art(p)}${soon ? `<span class="soon">Photo coming soon</span>` : ""}`}</div>`;
+  : `${art(p)}${soon ? `<span class="soon">Photo coming soon</span>` : ""}`}<span class="sheen" aria-hidden="true"></span></div>`;
 // The same, for a product that is in an old order and may no longer be on sale.
 const picById = (id, name) => { const p = id && product(id); return p ? pic(p, { soon: false }) : `<div class="thumb">${art({ id: `o${id || 0}`, name })}</div>`; };
 
@@ -79,8 +79,11 @@ const ICON = {
 };
 function chrome() {
   const n = count();
-  $("#cart-count").textContent = n;
-  $("#cart-count").classList.toggle("zero", !n);
+  const badge = $("#cart-count");
+  const grew = n > Number(badge.textContent || 0);
+  badge.textContent = n;
+  badge.classList.toggle("zero", !n);
+  if (grew) { badge.classList.remove("pop"); void badge.offsetWidth; badge.classList.add("pop"); } // a little bounce when something is added
   $("#cart-btn").setAttribute("aria-label", n ? `Your cart, ${plural(n, "item", "items")}` : "Your cart, empty");
   $("#brand-name").textContent = BRAND;
   const a = $("#acct-link");
@@ -104,7 +107,7 @@ function action(p) {
     ? `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${q}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`
     : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.name)} to cart">Add to cart</button>`;
 }
-const card = (p) => `<li class="card" data-p="${p.id}">${pic(p)}<div class="card-body"><h3>${esc(p.name)}</h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
+const card = (p, i = 0) => `<li class="card" data-p="${p.id}" style="--i:${Math.min(i, 11)}">${pic(p)}<div class="card-body"><h3>${esc(p.name)}</h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
 const SORTS = { name: "Name, A to Z", low: "Price, low to high", high: "Price, high to low" };
 function visible() {
   const rows = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query.toLowerCase()));
@@ -436,13 +439,21 @@ document.addEventListener("click", async (e) => {
   say(cart[id] ? `${p.name}: ${cart[id]} in your cart` : `${p.name} removed from your cart`);
   if (route() === "list") { // only this card changes, so the page does not jump
     const slot = main.querySelector(`[data-p="${id}"] .add`);
-    if (slot) { slot.innerHTML = action(p); (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus(); }
+    if (slot) {
+      slot.innerHTML = action(p); (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus();
+      if (act === "add") { const c = slot.closest(".card"); c.classList.remove("added"); void c.offsetWidth; c.classList.add("added"); }
+    }
     chrome();
   } else {
     const y = window.scrollY; await draw(); window.scrollTo(0, y);
     main.querySelector(`[data-p="${id}"] [data-act="inc"]`)?.focus();
   }
 });
+
+// the header gets a soft shadow once the page scrolls under it
+const header = $(".bar");
+const onScroll = () => header.classList.toggle("lifted", window.scrollY > 8);
+window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
 
 // the header search: results appear as you type, and Enter (or the button) opens the results from any page
 const hq = $("#hq");
