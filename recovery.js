@@ -6,7 +6,7 @@ const { withUser, httpError, AUDITED } = require("./db");
 
 // Everything in a downloaded or automatic backup. (The audit trail is only in the download; a copy of the backups is never put inside a backup.)
 const BACKUP_TABLES = ["settings", "hubs", "users", "staff", "daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "loan_repayments", "products", "product_receipts",
-  "hub_issues", "stock_issues", "stock_returns", "sale_lines", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "deleted_products", "shop_orders", "shop_order_lines"];
+  "hub_issues", "stock_issues", "stock_returns", "sale_lines", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "deleted_products", "shop_orders", "shop_order_lines", "shop_customers"];
 const KEEP_BACKUPS = 10;
 
 // ---- restore a record from the audit trail
@@ -93,7 +93,7 @@ async function restoreProduct(db, user, id) {
 async function exportAll(db, { withAudit = false, by = "", note = "" } = {}) {
   const out = { exported_at: new Date().toISOString(), exported_by: by, schema: require("./db").SCHEMA_VERSION, note, tables: {} };
   for (const t of [...BACKUP_TABLES, ...(withAudit ? ["audit_log"] : [])]) {
-    out.tables[t] = (await db.all(`SELECT * FROM ${t}`)).map((r) => (t === "users" ? { ...r, password_hash: undefined } : r));
+    out.tables[t] = (await db.all(`SELECT * FROM ${t}`)).map((r) => (t === "users" || t === "shop_customers" ? { ...r, password_hash: undefined } : r));
   }
   return out;
 }

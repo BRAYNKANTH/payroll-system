@@ -1,12 +1,16 @@
-// The public shop: products with prices, a cart kept in this browser, and a short checkout. Orders are cash on delivery.
-// Addresses: /shop (and / for a visitor) the products, /shop/cart, /shop/checkout, /shop/thanks.
+// The public shop, laid out like the shops people already know: search in the header, an account, a cart with an order summary, a numbered
+// checkout and "Your Orders". Orders are cash on delivery; a customer can order with an account or as a guest.
+// Addresses: /shop products, /shop/cart, /shop/checkout, /shop/thanks, /shop/account (sign in; ?new=1 create), /shop/orders, /shop/profile.
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const main = $("#main");
 let shop = null;            // what /api/shop/catalog returned
+let me = null;              // the signed-in customer, or null
 let cart = load();          // product id -> pieces
-let query = "";             // the search box on the product list
+let query = "";             // the header search
+let sort = "name";          // the product list order
+let orderFilter = "all";    // Your Orders filter
 
 // ---------------------------------------------------------------- helpers
 function load() {
@@ -21,7 +25,10 @@ const product = (id) => shop.products.find((p) => String(p.id) === String(id));
 const items = () => Object.entries(cart).map(([id, qty]) => ({ p: product(id), qty })).filter((x) => x.p);
 const count = () => items().reduce((n, x) => n + x.qty, 0);
 const total = () => items().reduce((n, x) => n + x.p.price * x.qty, 0);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { const l = $("#live"); l.textContent = ""; setTimeout(() => (l.textContent = msg), 30); };
+const telHref = (p) => `tel:${esc(String(p).replace(/\s/g, ""))}`;
+const longDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 async function api(method, path, body) {
   const res = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -30,24 +37,59 @@ async function api(method, path, body) {
   return data;
 }
 
-function thumb(p, big = true) {
-  const inner = p.image ? `<img src="/api/shop/image/${p.id}?v=${encodeURIComponent(p.image)}" alt="" loading="lazy" decoding="async" width="400" height="300">`
-    : `<span class="mono" aria-hidden="true">${esc([...p.name][0] || "?").toUpperCase()}</span>`;
-  return `<div class="thumb">${inner}</div>`;
+// ---------------------------------------------------------------- sample pictures
+// A product with no photo yet gets a drawn sample picture chosen by what it is (a torch, a bulb, a bottle, a gadget or a pack). It is plain art,
+// not a photo of the real product, and says so. Uploading a real photo in the staff system replaces it at once.
+const TINTS = [["#e4edfa", "#a9c4ee", "#1d4a87"], ["#f7eed4", "#e6c777", "#86600c"], ["#e1f2ed", "#93cfbf", "#1c6b5b"], ["#ece7f6", "#bdaee0", "#4d3a8a"]];
+const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+function kindOf(name) {
+  const n = name.toLowerCase();
+  if (/torch|eyes? light/.test(n)) return "torch";
+  if (/bulb|lamp|(^|\s)\d+\s?w\b/.test(n)) return "bulb";
+  if (/liquid|clorex|clorox|vim|shine|spray|soap|blue|cleaner|polish|dust/.test(n)) return "bottle";
+  if (/fan|trimmer|massag|bat\b|blu?e?tooth|cable|selfi|stick|esb|charg|mop|roller/.test(n)) return "device";
+  return "box";
 }
+function art(p) {
+  const [bg, mid, deep] = TINTS[hash(p.name) % TINTS.length], id = `g${p.id}`, letter = esc(([...p.name][0] || "?").toUpperCase());
+  const shape = {
+    torch: `<g transform="rotate(-26 200 150)"><polygon points="300,150 420,80 420,220" fill="#fff3b8" opacity=".55"/><rect x="96" y="128" width="170" height="44" rx="12" fill="${deep}"/><rect x="132" y="128" width="9" height="44" fill="#fff" opacity=".22"/><rect x="262" y="114" width="46" height="72" rx="9" fill="${mid}"/><ellipse cx="308" cy="150" rx="8" ry="30" fill="#fff8d6"/><rect x="170" y="140" width="46" height="20" rx="6" fill="#fff" opacity=".85"/></g>`,
+    bulb: `<g><g stroke="${mid}" stroke-width="5" stroke-linecap="round"><path d="M200 38v18M126 66l13 13M274 66l-13 13M104 130h18M278 130h18"/></g><circle cx="200" cy="130" r="58" fill="#fff6c7" stroke="${deep}" stroke-width="4"/><path d="M178 190h44v28a22 22 0 0 1-44 0Z" fill="${deep}"/><path d="M180 200h40M180 212h40" stroke="#fff" stroke-width="3" opacity=".5"/><path d="M180 150l10-18 10 18 10-18 10 18" fill="none" stroke="${deep}" stroke-width="4" stroke-linejoin="round"/></g>`,
+    bottle: `<g><rect x="182" y="58" width="36" height="26" rx="6" fill="${deep}"/><rect x="186" y="82" width="28" height="26" fill="${mid}"/><rect x="152" y="104" width="96" height="136" rx="22" fill="${mid}"/><rect x="152" y="104" width="30" height="136" rx="15" fill="#fff" opacity=".2"/><rect x="164" y="146" width="72" height="66" rx="8" fill="#fffdf8"/><rect x="164" y="146" width="72" height="9" fill="${deep}"/><text x="200" y="200" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-weight="600" font-size="36" fill="${deep}">${letter}</text></g>`,
+    device: `<g><path d="M118 238c-40 0-40-52 0-52h40" fill="none" stroke="${deep}" stroke-width="6" stroke-linecap="round"/><rect x="150" y="84" width="104" height="150" rx="26" fill="${deep}"/><rect x="164" y="98" width="76" height="62" rx="12" fill="${mid}"/><circle cx="202" cy="196" r="14" fill="#fff" opacity=".9"/><circle cx="202" cy="196" r="6" fill="${deep}"/><rect x="170" y="116" width="64" height="8" rx="4" fill="#fff" opacity=".55"/><rect x="170" y="132" width="40" height="8" rx="4" fill="#fff" opacity=".4"/></g>`,
+    box: `<g><path d="M120 120l80-34 80 34v104l-80 30-80-30Z" fill="${mid}"/><path d="M120 120l80 30 80-30" fill="none" stroke="${deep}" stroke-width="4" stroke-linejoin="round"/><path d="M200 150v104" stroke="${deep}" stroke-width="4"/><path d="M120 120v104l80 30V150Z" fill="#fff" opacity=".18"/><rect x="160" y="170" width="34" height="26" rx="4" fill="#fffdf8" opacity=".9"/><text x="177" y="190" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-weight="600" font-size="20" fill="${deep}">${letter}</text></g>`,
+  }[kindOf(p.name)];
+  return `<svg class="art" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Sample picture, not a photo of ${esc(p.name)}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="#fffdf8"/></linearGradient></defs><rect width="400" height="300" fill="url(#${id})"/><ellipse cx="200" cy="256" rx="96" ry="12" fill="${deep}" opacity=".12"/>${shape}</svg>`;
+}
+// A product's picture: the real photo when there is one, else the sample.
+const pic = (p, { soon = true } = {}) => `<div class="thumb">${p.image
+  ? `<img src="/api/shop/image/${p.id}?v=${encodeURIComponent(p.image)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="400" height="300">`
+  : `${art(p)}${soon ? `<span class="soon">Photo coming soon</span>` : ""}`}</div>`;
+// The same, for a product that is in an old order and may no longer be on sale.
+const picById = (id, name) => { const p = id && product(id); return p ? pic(p, { soon: false }) : `<div class="thumb">${art({ id: `o${id || 0}`, name })}</div>`; };
 
-// ---------------------------------------------------------------- the shell: header count, cart bar, footer
+// ---------------------------------------------------------------- header, cart bar and footer
+const ICON = {
+  search: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  cash: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v.01M18 14.5v.01"/></svg>`,
+  phone: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>`,
+  truck: `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h11v10H2zM13 9h4l4 4v3h-8"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>`,
+};
 function chrome() {
   const n = count();
-  const badge = $("#cart-count");
-  badge.textContent = n; badge.hidden = !n;
-  $("#cart-btn").setAttribute("aria-label", n ? `Your cart, ${n} ${n === 1 ? "item" : "items"}` : "Your cart, empty");
+  $("#cart-count").textContent = n;
+  $("#cart-count").classList.toggle("zero", !n);
+  $("#cart-btn").setAttribute("aria-label", n ? `Your cart, ${plural(n, "item", "items")}` : "Your cart, empty");
   $("#brand-name").textContent = shop.company || "Shop";
-  $("#foot-line").innerHTML = `${esc(shop.company || "")}${shop.phone ? ` · <a href="tel:${esc(shop.phone.replace(/\s/g, ""))}">${esc(shop.phone)}</a>` : ""}`;
+  const a = $("#acct-link");
+  a.innerHTML = me ? `<small>Hello, ${esc(me.name.split(" ")[0])}</small><b>Account</b>` : `<small>Hello, sign in</small><b>Account</b>`;
+  a.setAttribute("href", me ? "/shop/profile" : "/shop/account");
+  $("#foot-name").textContent = shop.company || "";
+  $("#foot-line").innerHTML = shop.phone ? `Questions? Call <a href="${telHref(shop.phone)}">${esc(shop.phone)}</a>` : "";
   const bar = $("#cartbar"), view = route();
   if (n && view === "list") {
     bar.hidden = false;
-    bar.innerHTML = `<div class="cartbar-in"><div><b>${money(total())}</b><small>${n} ${n === 1 ? "item" : "items"} in your cart</small></div><a class="btn gold" href="/shop/cart" data-nav>View cart</a></div>`;
+    bar.innerHTML = `<div class="cartbar-in"><div><b>${money(total())}</b><small>${plural(n, "item", "items")} in your cart</small></div><a class="btn gold" href="/shop/cart" data-nav>View cart</a></div>`;
   } else bar.hidden = true;
   document.body.classList.toggle("has-bar", !bar.hidden); // leaves room under the footer for the cart bar
 }
@@ -60,105 +102,136 @@ function action(p) {
     ? `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${q}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`
     : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.name)} to cart">Add to cart</button>`;
 }
-const card = (p) => `<li class="card" data-p="${p.id}">${thumb(p)}<div class="card-body"><h3>${esc(p.name)}</h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
+const card = (p) => `<li class="card" data-p="${p.id}">${pic(p)}<div class="card-body"><h3>${esc(p.name)}</h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
+const SORTS = { name: "Name, A to Z", low: "Price, low to high", high: "Price, high to low" };
+function visible() {
+  const rows = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query.toLowerCase()));
+  return rows.sort(sort === "low" ? (a, b) => a.price - b.price : sort === "high" ? (a, b) => b.price - a.price : (a, b) => a.name.localeCompare(b.name));
+}
 
 function viewList() {
   document.title = `${shop.company || "Shop"} · Order online`;
-  const shown = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query));
+  const shown = visible(), searching = !!query;
   main.innerHTML = `
-    <section class="hero" aria-labelledby="h">
+    ${searching ? "" : `<section class="hero" aria-labelledby="h">
+      <div class="eyebrow">Order online</div>
       <h1 id="h">${esc(shop.company || "Our shop")}</h1>
-      <p>Choose what you need, see the price, and send your order. ${esc(shop.note || "")}</p>
-      <div class="hero-row"><span class="pill">Pay in cash on delivery</span>${shop.phone ? `<a class="btn" href="tel:${esc(shop.phone.replace(/\s/g, ""))}">Call ${esc(shop.phone)}</a>` : ""}</div>
+      <p>Choose what you need, see the price and send your order. ${esc(shop.note || "")}</p>
+      <div class="hero-row"><a class="btn gold" href="#products">Shop the products</a>${shop.phone ? `<a class="btn light" href="${telHref(shop.phone)}">Call ${esc(shop.phone)}</a>` : ""}</div>
     </section>
+    <div class="trust"><div>${ICON.cash}<p><b>Cash on delivery</b><span>Pay when your order arrives</span></p></div><div>${ICON.phone}<p><b>We confirm by phone</b><span>Every order, before it is sent</span></p></div><div>${ICON.truck}<p><b>Delivered to you</b><span>To your address</span></p></div></div>`}
     ${shop.open ? "" : `<div class="notice" role="status">We are not taking new orders right now. You can still look at the products and prices.</div>`}
     ${shop.products.length ? `
-    <div class="tools"><h2>Products</h2><div class="search"><label class="sr-only" for="q">Search products</label><input class="input" id="q" type="search" placeholder="Search products" value="${esc(query)}" autocomplete="off"></div></div>
+    <div class="tools" id="products"><div><h2>${searching ? `Results for “${esc(query)}”` : "Products"}</h2><div class="sub" id="count">${plural(shown.length, "product", "products")}${searching ? ` · <a href="/shop" data-nav data-clear>Clear search</a>` : ""}</div></div>
+      <label class="sortbox">Sort by <select class="input" id="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
     <ul class="grid" id="grid">${shown.map(card).join("")}</ul>
     <p id="none" class="empty" ${shown.length ? "hidden" : ""}><b>Nothing matches “${esc(query)}”.</b><br>Try a shorter word.</p>`
     : `<div class="empty"><h2>Products are coming soon</h2><p>${shop.phone ? `To order now, please call ${esc(shop.phone)}.` : "Please check again later."}</p></div>`}`;
-  const q = $("#q");
-  if (q) q.addEventListener("input", () => {
-    query = q.value.trim().toLowerCase();
-    const hits = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query));
-    $("#grid").innerHTML = hits.map(card).join("");
-    const none = $("#none"); none.hidden = !!hits.length; none.querySelector("b").textContent = `Nothing matches “${q.value.trim()}”.`;
-  });
+  $("#sort")?.addEventListener("change", (e) => { sort = e.target.value; redrawGrid(); });
+}
+function redrawGrid() {
+  const grid = $("#grid"); if (!grid) return;
+  const shown = visible();
+  grid.innerHTML = shown.map(card).join("");
+  const none = $("#none"); none.hidden = !!shown.length; none.querySelector("b").textContent = `Nothing matches “${query}”.`;
+  const c = $("#count"); if (c) c.firstChild.textContent = plural(shown.length, "product", "products");
 }
 
 // ---------------------------------------------------------------- the cart
+const stepper = (p, qty) => `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${qty}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`;
+const summaryRows = () => `<div class="sum-row"><span>Items (${count()})</span><span>${money(total())}</span></div><div class="sum-row"><span>Payment</span><span>Cash on delivery</span></div>`;
+
 function viewCart() {
   document.title = `Your cart · ${shop.company || "Shop"}`;
   const list = items();
   if (!list.length) {
-    main.innerHTML = `<div class="page"><a class="back" href="/shop" data-nav>← Back to the products</a><div class="empty"><h2>Your cart is empty</h2><p>Add a product to start your order.</p><a class="btn primary" href="/shop" data-nav>See the products</a></div></div>`;
+    main.innerHTML = `<div class="page"><div class="empty"><h2>Your cart is empty</h2><p>Add a product to start your order.</p><a class="btn primary" href="/shop" data-nav>Continue shopping</a>${me ? "" : `<p class="hint" style="margin-top:14px"><a href="/shop/account" data-nav>Sign in</a> to see your saved details and orders.</p>`}</div></div>`;
     return;
   }
-  main.innerHTML = `<div class="page"><a class="back" href="/shop" data-nav>← Add more products</a><h1>Your cart</h1>
-    <ul class="lines">${list.map(({ p, qty }) => `<li class="line" data-p="${p.id}">${thumb(p)}<div class="line-main">
-      <div class="line-top"><b>${esc(p.name)}</b><span class="line-sum">${money(p.price * qty)}</span></div>
-      <div class="line-act"><div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${qty}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>
-      <button type="button" class="link-btn" data-act="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button></div>
-      <span class="hint">${money(p.price)} each</span></div></li>`).join("")}</ul>
-    <div class="sum"><div class="sum-row"><span>${count()} ${count() === 1 ? "item" : "items"}</span><span>${money(total())}</span></div>
-      <div class="sum-row hint"><span>Payment</span><span>Cash on delivery</span></div>
-      <div class="sum-row sum-total"><span>Total</span><span>${money(total())}</span></div></div>
-    ${shop.open ? `<a class="btn primary block" href="/shop/checkout" data-nav>Continue to checkout</a>` : `<div class="notice">We are not taking new orders right now.</div>`}</div>`;
+  main.innerHTML = `<div class="wide"><h1 class="plain">Shopping Cart</h1>
+    <div class="two-col">
+      <section class="box cart-main" aria-label="Items in your cart">
+        <div class="cart-head"><span>Items</span><span>Price</span></div>
+        <ul class="clines">${list.map(({ p, qty }) => `<li class="cline" data-p="${p.id}">${pic(p, { soon: false })}<div class="cline-main">
+          <b class="cline-name">${esc(p.name)}</b><span class="green">Cash on delivery available</span>
+          <div class="cline-act">${stepper(p, qty)}<button type="button" class="link-btn" data-act="remove" data-id="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button></div></div>
+          <div class="cline-price"><b>${money(p.price * qty)}</b>${qty > 1 ? `<span class="hint">${money(p.price)} each</span>` : ""}</div></li>`).join("")}</ul>
+        <div class="subtotal-line">Subtotal (${plural(count(), "item", "items")}): <b>${money(total())}</b></div>
+      </section>
+      <aside class="box side" aria-label="Order summary">
+        <div class="subtotal-big">Subtotal (${plural(count(), "item", "items")}): <b>${money(total())}</b></div>
+        <p class="green small">${ICON.cash.replace('width="30" height="30"', 'width="18" height="18"')} Pay in cash when your order arrives.</p>
+        ${shop.open ? `<a class="btn gold block" href="/shop/checkout" data-nav>Proceed to checkout</a>` : `<div class="notice">We are not taking new orders right now.</div>`}
+        <a class="btn block" href="/shop" data-nav>Continue shopping</a>
+      </aside>
+    </div></div>`;
 }
 
 // ---------------------------------------------------------------- checkout
-const PHONE = /^\+?\d{9,13}$/;
 function viewCheckout() {
   document.title = `Checkout · ${shop.company || "Shop"}`;
-  if (!count()) return go("/shop/cart", true);
-  if (!shop.open) return go("/shop/cart", true);
+  if (!count() || !shop.open) return go("/shop/cart", true);
   let draft = {}; try { draft = JSON.parse(sessionStorage.getItem("wec.draft") || "{}"); } catch { /* none */ }
-  const v = (k) => esc(draft[k] || "");
-  main.innerHTML = `<div class="page"><a class="back" href="/shop/cart" data-nav>← Back to the cart</a><h1>Your details</h1>
+  const v = (k, fallback = "") => esc(draft[k] ?? fallback);
+  main.innerHTML = `<div class="wide"><h1 class="plain">Checkout <span class="hint">(${plural(count(), "item", "items")})</span></h1>
     <div id="alert" class="alert" role="alert" hidden></div>
-    <form id="co" novalidate>
-      <div class="panel">
-        <div class="field"><label for="name">Your name</label><input class="input" id="name" name="name" autocomplete="name" value="${v("name")}" required></div>
-        <div class="field"><label for="phone">Phone number</label><input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="077 123 4567" value="${v("phone")}" required aria-describedby="phone-h"><span class="hint" id="phone-h">We phone this number to confirm your order.</span></div>
-        <div class="field"><label for="address">Delivery address</label><textarea class="input" id="address" name="address" rows="3" autocomplete="street-address" required>${v("address")}</textarea></div>
-        <div class="field"><label for="district">Town or district <span class="opt">(optional)</span></label><input class="input" id="district" name="district" autocomplete="address-level2" value="${v("district")}"></div>
-        <div class="field"><label for="note">Note for us <span class="opt">(optional)</span></label><textarea class="input" id="note" name="note" rows="2" maxlength="300" placeholder="For example: call after 5 pm">${v("note")}</textarea></div>
-        <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <form id="co" novalidate><div class="two-col">
+      <div class="steps">
+        <section class="box"><h2 class="step-h"><span class="n">1</span> Delivery address</h2>
+          ${me ? `<p class="hint">Signed in as <b>${esc(me.name)}</b>. We use your saved details; you can change them for this order.</p>` : `<p class="hint">Already have an account? <a href="/shop/account" data-nav data-next="checkout">Sign in</a> for faster checkout, or just fill in the form.</p>`}
+          <div class="two"><div class="field"><label for="name">Full name</label><input class="input" id="name" name="name" autocomplete="name" value="${v("name", me?.name)}" required></div>
+          <div class="field"><label for="phone">Mobile number</label><input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="077 123 4567" value="${v("phone", me?.phone)}" required aria-describedby="phone-h"><span class="hint" id="phone-h">We phone this number to confirm your order.</span></div></div>
+          <div class="field"><label for="address">Delivery address</label><textarea class="input" id="address" name="address" rows="3" autocomplete="street-address" required>${v("address", me?.address)}</textarea></div>
+          <div class="two"><div class="field"><label for="district">Town or district <span class="opt">(optional)</span></label><input class="input" id="district" name="district" autocomplete="address-level2" value="${v("district", me?.district)}"></div>
+          <div class="field"><label for="note">Note for us <span class="opt">(optional)</span></label><input class="input" id="note" name="note" maxlength="300" placeholder="For example: call after 5 pm" value="${v("note")}"></div></div>
+          <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        </section>
+        <section class="box"><h2 class="step-h"><span class="n">2</span> Payment method</h2>
+          <label class="choice"><input type="radio" name="pay" checked> <span><b>Cash on delivery</b><small>Pay in cash when your order arrives.</small></span></label></section>
+        <section class="box"><h2 class="step-h"><span class="n">3</span> Review items</h2>
+          <ul class="rlines">${items().map(({ p, qty }) => `<li>${pic(p, { soon: false })}<div><b>${esc(p.name)}</b><span class="hint">${qty} × ${money(p.price)}</span></div><b>${money(p.price * qty)}</b></li>`).join("")}</ul>
+          <a href="/shop/cart" data-nav>Change items</a></section>
       </div>
-      <div class="sum"><div class="sum-row"><span>${count()} ${count() === 1 ? "item" : "items"}</span><span>${money(total())}</span></div>
-        <div class="sum-row hint"><span>Payment</span><span>Cash on delivery</span></div>
-        <div class="sum-row sum-total"><span>Total to pay</span><span>${money(total())}</span></div>
-        ${shop.note ? `<p class="hint" style="margin:4px 0 0">${esc(shop.note)}</p>` : ""}</div>
-      <button class="btn primary block" type="submit" id="send">Place my order</button>
-    </form></div>`;
+      <aside class="box side" aria-label="Order summary"><button class="btn gold block" type="submit" id="send">Place your order</button>
+        <p class="hint small center">By placing your order you agree that we phone you to confirm it.</p>
+        <h2 class="side-h">Order Summary</h2>${summaryRows()}<div class="sum-row sum-total"><span>Order total</span><span>${money(total())}</span></div>
+        ${shop.note ? `<p class="hint small">${esc(shop.note)}</p>` : ""}</aside>
+    </div></form></div>`;
   const form = $("#co");
   const keep = () => { try { sessionStorage.setItem("wec.draft", JSON.stringify(Object.fromEntries(["name", "phone", "address", "district", "note"].map((k) => [k, form[k].value])))); } catch { /* ignore */ } };
   form.addEventListener("input", keep);
-  const fail = (el, msg) => { el.setAttribute("aria-invalid", "true"); let e = el.parentElement.querySelector(".err"); if (!e) { e = document.createElement("span"); e.className = "err"; e.id = el.id + "-e"; el.parentElement.append(e); } e.textContent = msg; el.setAttribute("aria-describedby", e.id); };
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    form.querySelectorAll("[aria-invalid]").forEach((x) => { x.removeAttribute("aria-invalid"); x.removeAttribute("aria-describedby"); });
-    form.querySelectorAll(".err").forEach((x) => x.remove());
-    $("#alert").hidden = true;
-    const f = Object.fromEntries(new FormData(form)); // the phone box is also read below without spaces
+    clearErrors(form); $("#alert").hidden = true;
+    const f = Object.fromEntries(new FormData(form));
     const phone = f.phone.replace(/[\s\-().]/g, "");
     const bad = [];
     if (f.name.trim().length < 2) bad.push([form.name, "Please enter your name"]);
-    if (!PHONE.test(phone)) bad.push([form.phone, "Please enter a phone number we can call, for example 077 123 4567"]);
+    if (!/^\+?\d{9,13}$/.test(phone)) bad.push([form.phone, "Please enter a phone number we can call, for example 077 123 4567"]);
     if (f.address.trim().length < 8) bad.push([form.address, "Please enter your full delivery address"]);
     if (bad.length) { bad.forEach(([el, m]) => fail(el, m)); bad[0][0].focus(); return; }
-    const btn = $("#send"); btn.disabled = true; btn.textContent = "Sending your order…";
+    const btn = $("#send"); btn.disabled = true; btn.textContent = "Placing your order…";
     try {
       const done = await api("POST", "/api/shop/orders", { name: f.name, phone, address: f.address, district: f.district, note: f.note, website: f.website,
         items: items().map((x) => ({ product_id: x.p.id, qty: x.qty })) });
       cart = {}; save(); try { sessionStorage.removeItem("wec.draft"); sessionStorage.setItem("wec.last", JSON.stringify(done)); } catch { /* ignore */ }
       go("/shop/thanks");
     } catch (e) {
-      btn.disabled = false; btn.textContent = "Place my order";
+      btn.disabled = false; btn.textContent = "Place your order";
       const a = $("#alert"); a.textContent = e.message; a.hidden = false; a.scrollIntoView({ block: "center" });
       if (e.status === 409) { await refresh(); say("Your cart was updated"); }
     }
   });
+}
+function fail(el, msg) {
+  el.setAttribute("aria-invalid", "true");
+  let e = el.parentElement.querySelector(".err");
+  if (!e) { e = document.createElement("span"); e.className = "err"; e.id = (el.id || el.name) + "-e"; el.parentElement.append(e); }
+  e.textContent = msg; el.setAttribute("aria-describedby", e.id);
+}
+function clearErrors(form) {
+  form.querySelectorAll("[aria-invalid]").forEach((x) => { x.removeAttribute("aria-invalid"); x.removeAttribute("aria-describedby"); });
+  form.querySelectorAll(".err").forEach((x) => x.remove());
 }
 
 // ---------------------------------------------------------------- thanks
@@ -172,18 +245,140 @@ function viewThanks() {
     <div>Your order number</div><div class="order-no">${esc(last.order_no)}</div>
     ${last.total ? `<div>Total to pay on delivery: <b>${money(last.total)}</b></div>` : ""}
     <ol class="next"><li>We phone you to confirm your order.</li><li>We bring it to your address.</li><li>You pay in cash when it arrives.</li></ol>
-    ${shop.phone ? `<p>Questions? Call <a href="tel:${esc(shop.phone.replace(/\s/g, ""))}">${esc(shop.phone)}</a> and tell us your order number.</p>` : ""}
-    <a class="btn primary" href="/shop" data-nav>Back to the shop</a></div></div>`;
+    ${me ? `<p><a class="btn primary" href="/shop/orders" data-nav>View your orders</a></p>`
+        : `<p class="hint">Want to see your orders any time? <a href="/shop/account?new=1" data-nav>Create an account</a> with the same mobile number.</p>`}
+    ${shop.phone ? `<p class="hint">Questions? Call <a href="${telHref(shop.phone)}">${esc(shop.phone)}</a> and tell us your order number.</p>` : ""}
+    <a class="btn" href="/shop" data-nav>Continue shopping</a></div></div>`;
+}
+
+// ---------------------------------------------------------------- account: sign in and create
+function afterSignIn() {
+  let next = null; try { next = sessionStorage.getItem("wec.next"); sessionStorage.removeItem("wec.next"); } catch { /* none */ }
+  go(next === "checkout" ? "/shop/checkout" : next === "orders" ? "/shop/orders" : count() ? "/shop/cart" : "/shop");
+}
+function viewAccount() {
+  if (me) return go("/shop/profile", true);
+  const creating = new URLSearchParams(location.search).has("new");
+  document.title = `${creating ? "Create account" : "Sign in"} · ${shop.company || "Shop"}`;
+  main.innerHTML = `<div class="auth"><a class="auth-brand" href="/shop" data-nav>${esc(shop.company || "Shop")}</a>
+    <div class="box authbox"><h1>${creating ? "Create account" : "Sign in"}</h1>
+      <div id="alert" class="alert" role="alert" hidden></div>
+      <form id="af" novalidate>
+        ${creating ? `<div class="field"><label for="name">Your name</label><input class="input" id="name" name="name" autocomplete="name" required></div>` : ""}
+        <div class="field"><label for="phone">Mobile number</label><input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="${creating ? "tel" : "username"}" placeholder="077 123 4567" required></div>
+        <div class="field"><label for="password">Password</label><input class="input" id="password" name="password" type="password" autocomplete="${creating ? "new-password" : "current-password"}" required ${creating ? 'aria-describedby="pw-h"' : ""}>${creating ? `<span class="hint" id="pw-h">At least 8 characters, with letters and numbers.</span>` : ""}</div>
+        ${creating ? `<div class="field"><label for="password2">Re-enter password</label><input class="input" id="password2" name="password2" type="password" autocomplete="new-password" required></div>
+          <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>` : ""}
+        <button class="btn gold block" type="submit" id="go">${creating ? "Create your account" : "Sign in"}</button>
+        <p class="hint small">${creating ? "We use your mobile number to find your orders. We never share it." : "Forgot your password? Please phone us and we will help."}</p>
+      </form></div>
+    <div class="divider"><span>${creating ? "Already have an account?" : `New to ${esc(shop.company || "our shop")}?`}</span></div>
+    <a class="btn block" href="${creating ? "/shop/account" : "/shop/account?new=1"}" data-nav>${creating ? "Sign in" : "Create your account"}</a></div>`;
+  const form = $("#af");
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clearErrors(form); $("#alert").hidden = true;
+    const f = Object.fromEntries(new FormData(form));
+    const bad = [];
+    if (creating && f.name.trim().length < 2) bad.push([form.name, "Please enter your name"]);
+    if (!/^\+?\d{9,13}$/.test(f.phone.replace(/[\s\-().]/g, ""))) bad.push([form.phone, "Please enter your mobile number, for example 077 123 4567"]);
+    if (!f.password) bad.push([form.password, "Please enter your password"]);
+    else if (creating && (f.password.length < 8 || !/[A-Za-z]/.test(f.password) || !/\d/.test(f.password))) bad.push([form.password, "Use at least 8 characters, with letters and numbers"]);
+    if (creating && f.password && f.password !== f.password2) bad.push([form.password2, "The two passwords are not the same"]);
+    if (bad.length) { bad.forEach(([el, m]) => fail(el, m)); bad[0][0].focus(); return; }
+    const btn = $("#go"), label = btn.textContent; btn.disabled = true; btn.textContent = creating ? "Creating your account…" : "Signing in…";
+    try {
+      me = (await api("POST", creating ? "/api/shop/register" : "/api/shop/login", f)).customer;
+      say(`Signed in as ${me.name}`);
+      afterSignIn();
+    } catch (e) {
+      btn.disabled = false; btn.textContent = label;
+      const a = $("#alert"); a.textContent = e.message; a.hidden = false;
+    }
+  });
+}
+
+// ---------------------------------------------------------------- Your Orders
+const STAGES = ["Order placed", "Confirmed", "Delivered"];
+const STATUS_TEXT = { new: ["Order received", "We will phone you soon to confirm it."], confirmed: ["Order confirmed", "We are getting it ready for delivery."], delivered: ["Delivered", "Thank you for your order."], cancelled: ["Cancelled", "This order was cancelled."] };
+function track(o) {
+  if (o.status === "cancelled") return "";
+  const at = { new: 0, confirmed: 1, delivered: 2 }[o.status];
+  return `<ol class="track" aria-label="Order progress">${STAGES.map((s, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span class="dot" aria-hidden="true"></span>${s}</li>`).join("")}</ol>`;
+}
+async function viewOrders() {
+  if (!me) { try { sessionStorage.setItem("wec.next", "orders"); } catch { /* none */ } return go("/shop/account", true); }
+  document.title = `Your orders · ${shop.company || "Shop"}`;
+  main.innerHTML = `<div class="wide"><h1 class="plain">Your Orders</h1><div class="boot"><div class="spin" role="img" aria-label="Loading"></div></div></div>`;
+  let orders;
+  try { orders = await api("GET", "/api/shop/my/orders"); } catch (e) { if (e.status === 401) { me = null; chrome(); return go("/shop/account", true); } main.innerHTML = `<div class="page"><div class="alert">${esc(e.message)}</div></div>`; return; }
+  const open = (o) => o.status === "new" || o.status === "confirmed";
+  const FILTERS = [["all", "All orders"], ["open", "Open orders"], ["delivered", "Delivered"], ["cancelled", "Cancelled"]];
+  const draw = () => {
+    const rows = orders.filter((o) => orderFilter === "all" || (orderFilter === "open" ? open(o) : o.status === orderFilter));
+    $("#olist").innerHTML = rows.length ? rows.map((o) => {
+      const [head, sub] = STATUS_TEXT[o.status];
+      return `<article class="ord" data-o="${o.id}"><div class="ord-head"><div><small>Order placed</small><b>${longDate(o.created_at)}</b></div><div><small>Total</small><b>${money(o.total)}</b></div>
+        <div class="hide-s"><small>Ship to</small><b>${esc(o.customer_name)}</b></div><div class="r"><small>Order #</small><b>${esc(o.order_no)}</b></div></div>
+        <div class="ord-body"><div class="ord-main"><h2 class="ord-status ${o.status}">${head}</h2><p class="hint">${sub}</p>${track(o)}
+          <ul class="olines">${o.items.map((l) => `<li>${picById(l.product_id, l.name)}<div><b>${esc(l.name)}</b><span class="hint">${l.qty} × ${money(l.price)}</span>
+            ${l.product_id && product(l.product_id) && shop.open ? `<button type="button" class="link-btn blue" data-act="reorder-line" data-id="${l.product_id}" data-qty="${l.qty}">Buy it again</button>` : ""}</div></li>`).join("")}</ul></div>
+          <div class="ord-side">${o.status === "new" ? `<button type="button" class="btn block" data-act="cancel-order" data-id="${o.id}">Cancel order</button>` : ""}
+            ${o.items.some((l) => l.product_id && product(l.product_id)) && shop.open ? `<button type="button" class="btn block" data-act="reorder" data-id="${o.id}">Buy everything again</button>` : ""}
+            ${shop.phone ? `<a class="btn block" href="${telHref(shop.phone)}">Call about this order</a>` : ""}</div></div></article>`;
+    }).join("") : `<div class="empty"><h2>${orders.length ? "No orders here" : "You have not placed any orders yet"}</h2><p>${orders.length ? "Try another filter." : "When you order, it will appear here."}</p><a class="btn primary" href="/shop" data-nav>Start shopping</a></div>`;
+    document.querySelectorAll("#ofilters button").forEach((b) => b.classList.toggle("on", b.dataset.f === orderFilter));
+  };
+  main.innerHTML = `<div class="wide"><h1 class="plain">Your Orders</h1>
+    <div class="pills" id="ofilters" role="group" aria-label="Filter orders">${FILTERS.map(([k, l]) => `<button type="button" data-f="${k}">${l}${k === "all" ? ` (${orders.length})` : k === "open" ? ` (${orders.filter(open).length})` : ""}</button>`).join("")}</div><div id="olist"></div></div>`;
+  $("#ofilters").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { orderFilter = b.dataset.f; draw(); } });
+  main.__orders = orders; main.__redraw = (o) => { orders = o; main.__orders = o; draw(); };
+  draw();
+}
+
+// ---------------------------------------------------------------- Your Account
+function viewProfile() {
+  if (!me) return go("/shop/account", true);
+  document.title = `Your account · ${shop.company || "Shop"}`;
+  main.innerHTML = `<div class="page"><h1 class="plain">Your Account</h1>
+    <div class="tiles"><a class="tile" href="/shop/orders" data-nav><b>Your Orders</b><span>Track, cancel or buy again</span></a>
+      <a class="tile" href="/shop/cart" data-nav><b>Your Cart</b><span>${count() ? plural(count(), "item", "items") + " waiting" : "Empty"}</span></a>
+      <button class="tile" type="button" data-act="signout"><b>Sign out</b><span>Leave this account</span></button></div>
+    <section class="box"><h2 class="step-h">Your details</h2><div id="alert1" class="alert" role="alert" hidden></div>
+      <form id="pf" novalidate>
+        <div class="two"><div class="field"><label for="name">Name</label><input class="input" id="name" name="name" autocomplete="name" value="${esc(me.name)}" required></div>
+        <div class="field"><label for="phone">Mobile number</label><input class="input" id="phone" value="${esc(me.phone)}" disabled aria-describedby="ph-h"><span class="hint" id="ph-h">This is your sign-in. To change it, please phone us.</span></div></div>
+        <div class="field"><label for="address">Delivery address</label><textarea class="input" id="address" name="address" rows="3" autocomplete="street-address">${esc(me.address)}</textarea></div>
+        <div class="field"><label for="district">Town or district</label><input class="input" id="district" name="district" value="${esc(me.district)}"></div>
+        <button class="btn primary" type="submit">Save details</button></form></section>
+    <section class="box"><h2 class="step-h">Change password</h2><div id="alert2" class="alert" role="alert" hidden></div>
+      <form id="pw" novalidate>
+        <div class="field"><label for="current">Current password</label><input class="input" id="current" name="current" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label for="npw">New password</label><input class="input" id="npw" name="password" type="password" autocomplete="new-password" required aria-describedby="npw-h"><span class="hint" id="npw-h">At least 8 characters, with letters and numbers.</span></div>
+        <button class="btn primary" type="submit">Change password</button></form></section></div>`;
+  const show = (id, msg) => { const a = $(id); a.textContent = msg; a.hidden = false; a.classList.remove("okmsg"); };
+  $("#pf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); $("#alert1").hidden = true;
+    const f = Object.fromEntries(new FormData(ev.target));
+    try { me = (await api("PUT", "/api/shop/me", f)).customer; chrome(); const a = $("#alert1"); a.textContent = "Your details are saved."; a.classList.add("okmsg"); a.hidden = false; say("Details saved"); }
+    catch (e) { show("#alert1", e.message); }
+  });
+  $("#pw").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); $("#alert2").hidden = true;
+    const f = Object.fromEntries(new FormData(ev.target));
+    try { await api("POST", "/api/shop/me/password", f); ev.target.reset(); const a = $("#alert2"); a.textContent = "Your password is changed."; a.classList.add("okmsg"); a.hidden = false; say("Password changed"); }
+    catch (e) { show("#alert2", e.message); }
+  });
 }
 
 // ---------------------------------------------------------------- routing
 function route() {
   const p = location.pathname.replace(/\/+$/, "");
-  return p === "/shop/cart" ? "cart" : p === "/shop/checkout" ? "checkout" : p === "/shop/thanks" ? "thanks" : "list";
+  return { "/shop/cart": "cart", "/shop/checkout": "checkout", "/shop/thanks": "thanks", "/shop/account": "account", "/shop/orders": "orders", "/shop/profile": "profile" }[p] || "list";
 }
-const VIEWS = { list: viewList, cart: viewCart, checkout: viewCheckout, thanks: viewThanks };
-function draw({ focus = false } = {}) {
-  VIEWS[route()]();
+const VIEWS = { list: viewList, cart: viewCart, checkout: viewCheckout, thanks: viewThanks, account: viewAccount, orders: viewOrders, profile: viewProfile };
+async function draw({ focus = false } = {}) {
+  await VIEWS[route()]();
   chrome();
   if (!focus) return;
   window.scrollTo(0, 0);
@@ -192,23 +387,49 @@ function draw({ focus = false } = {}) {
 }
 function go(path, replace = false) {
   history[replace ? "replaceState" : "pushState"]({}, "", path);
-  draw({ focus: true });
+  return draw({ focus: true });
 }
 window.addEventListener("popstate", () => draw({ focus: true }));
 
-// ---------------------------------------------------------------- clicks: add, more, less, remove, and in-page links
-document.addEventListener("click", (e) => {
+// ---------------------------------------------------------------- clicks
+function addToCart(id, qty) { cart[id] = Math.min(100, (cart[id] || 0) + qty); }
+document.addEventListener("click", async (e) => {
   const link = e.target.closest("a[data-nav]");
-  if (link && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); go(link.getAttribute("href")); return; }
+  if (link && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) {
+    e.preventDefault();
+    if (link.hasAttribute("data-clear")) { query = ""; $("#hq").value = ""; }
+    if (link.dataset.next) { try { sessionStorage.setItem("wec.next", link.dataset.next); } catch { /* none */ } }
+    go(link.getAttribute("href")); return;
+  }
   const b = e.target.closest("button[data-act]");
   if (!b) return;
-  const id = b.dataset.id, p = product(id);
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === "signout") {
+    await api("POST", "/api/shop/logout", {}).catch(() => {});
+    me = null; say("Signed out"); go("/shop"); return;
+  }
+  if (act === "cancel-order") {
+    if (!confirm("Cancel this order?")) return;
+    try { await api("POST", `/api/shop/my/orders/${id}/cancel`, {}); main.__redraw(await api("GET", "/api/shop/my/orders")); say("Order cancelled"); }
+    catch (err) { alert(err.message); main.__redraw(await api("GET", "/api/shop/my/orders").catch(() => main.__orders)); }
+    return;
+  }
+  if (act === "reorder" || act === "reorder-line") {
+    const lines = act === "reorder" ? main.__orders.find((o) => String(o.id) === id).items : [{ product_id: id, qty: Number(b.dataset.qty) }];
+    let added = 0;
+    for (const l of lines) if (l.product_id && product(l.product_id)) { addToCart(l.product_id, l.qty); added++; }
+    save(); chrome(); say(`${plural(added, "item", "items")} added to your cart`);
+    if (act === "reorder") go("/shop/cart");
+    else { b.textContent = "Added to cart ✓"; b.disabled = true; }
+    return;
+  }
+  const p = product(id);
   if (!p) return;
   const was = cart[id] || 0;
-  if (b.dataset.act === "add") cart[id] = 1;
-  else if (b.dataset.act === "inc") cart[id] = Math.min(100, was + 1);
-  else if (b.dataset.act === "dec") { if (was > 1) cart[id] = was - 1; else delete cart[id]; }
-  else if (b.dataset.act === "remove") delete cart[id];
+  if (act === "add") cart[id] = 1;
+  else if (act === "inc") cart[id] = Math.min(100, was + 1);
+  else if (act === "dec") { if (was > 1) cart[id] = was - 1; else delete cart[id]; }
+  else if (act === "remove") delete cart[id];
   save();
   say(cart[id] ? `${p.name}: ${cart[id]} in your cart` : `${p.name} removed from your cart`);
   if (route() === "list") { // only this card changes, so the page does not jump
@@ -216,20 +437,27 @@ document.addEventListener("click", (e) => {
     if (slot) { slot.innerHTML = action(p); (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus(); }
     chrome();
   } else {
-    const y = window.scrollY; draw(); window.scrollTo(0, y);
-    (main.querySelector(`[data-p="${id}"] [data-act="inc"]`))?.focus();
+    const y = window.scrollY; await draw(); window.scrollTo(0, y);
+    main.querySelector(`[data-p="${id}"] [data-act="inc"]`)?.focus();
   }
 });
 
+// the header search: results appear as you type, and Enter (or the button) opens the results from any page
+const hq = $("#hq");
+hq.addEventListener("input", () => { query = hq.value.trim(); if (route() === "list") draw(); });
+$("#hsearch").addEventListener("submit", (e) => { e.preventDefault(); query = hq.value.trim(); if (route() === "list") draw({ focus: true }); else go("/shop"); });
+
 // ---------------------------------------------------------------- start
+const meReady = api("GET", "/api/shop/me").then((r) => (me = r.customer)).catch(() => {}); // who is signed in, known before any page draws
 async function refresh() {
   shop = await api("GET", "/api/shop/catalog");
+  await meReady;
   // anything in the cart that is no longer on sale is dropped
   const gone = Object.keys(cart).filter((id) => !product(id));
   if (gone.length) { gone.forEach((id) => delete cart[id]); save(); }
-  draw();
+  await draw();
 }
-// The home address shows the shop to everyone; someone already signed in to the staff system is sent on to it. (The sign-in cookie cannot be read here,
+// The home address shows the shop to everyone; someone already signed in to the staff system is sent on to it. (The staff sign-in cookie cannot be read here,
 // so the server is asked. A visitor gets "no user" and stays; any failure also just leaves them in the shop.)
 if (location.pathname === "/") api("GET", "/api/auth/state").then((s) => { if (s.user) location.replace("/home"); }).catch(() => {});
 refresh().catch((e) => {

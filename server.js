@@ -26,6 +26,7 @@ const auth = require("./auth");
 const reports = require("./reports");
 const portal = require("./portal");
 const shop = require("./shop");
+const customers = require("./customers");
 
 const PUBLIC = path.join(__dirname, "public");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -83,6 +84,11 @@ function sessionCookie(req, token, maxAge) {
 
 // Two pages share this site: the public shop (shop.html) and the staff system (app.html). The shop lives at /shop and below. The home address / shows
 // the shop to a visitor and the system to someone who is signed in (they carry the sid cookie); /login and every other address open the system.
+// A customer's session cookie. A longer life than a staff one (30 days), the same flags.
+function customerCookie(req, token, maxAge) {
+  return `csid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isHttps(req) ? "; Secure" : ""}`;
+}
+
 function serveStatic(req, res, pathname) {
   let rel;
   try { rel = decodeURIComponent(pathname); } catch { return send(res, 400, "Bad request", "text/plain"); }
@@ -148,6 +154,8 @@ async function staffBody(database, user, body, creating) {
 // dbReady: a Database or a promise of one (so a serverless cold start can begin connecting immediately).
 function createHandler(dbReady) {
   let database;
+  const customerOf = (req) => customers.fromToken(database, cookie(req, "csid"));
+  const needCustomer = async (req) => { const c = await customerOf(req); if (!c) throw svc.httpError(401, "Please sign in to your account"); return c; };
   const routes = [
     ["GET", /^\/api\/health$/, null, async () => ({ ok: true, db: !!(await database.get("SELECT 1 AS ok")).ok, schema: db.SCHEMA_VERSION })],
     ["GET", /^\/api\/auth\/state$/, null, async ({ user }) => {
@@ -180,7 +188,33 @@ function createHandler(dbReady) {
     // The public shop: no sign-in. What customers see (products and prices), a product photo, and placing an order.
     ["GET", /^\/api\/shop\/catalog$/, null, () => shop.catalog(database)],
     ["GET", /^\/api\/shop\/image\/(\d+)$/, null, ({ m }) => shop.image(database, m[1])],
-    ["POST", /^\/api\/shop\/orders$/, null, ({ body }) => shop.placeOrder(database, body)],
+    // A customer's own account: separate from the staff logins (own table, own cookie "csid", no permissions).
+    ["GET", /^\/api\/shop\/me$/, null, async ({ req }) => ({ customer: await customerOf(req) })],
+    ["POST", /^\/api\/shop\/register$/, null, async ({ body, req, res }) => {
+      const s = await customers.register(database, body);
+      res.setHeader("Set-Cookie", customerCookie(req, s.token, s.maxAge));
+      return { customer: s.customer };
+    }],
+    ["POST", /^\/api\/shop\/login$/, null, async ({ body, req, res }) => {
+      const s = await customers.login(database, body);
+      res.setHeader("Set-Cookie", customerCookie(req, s.token, s.maxAge));
+      return { customer: s.customer };
+    }],
+    ["POST", /^\/api\/shop\/logout$/, null, async ({ req, res }) => {
+      await customers.logout(database, cookie(req, "csid"));
+      res.setHeader("Set-Cookie", customerCookie(req, "", 0));
+      return { ok: true };
+    }],
+    ["PUT", /^\/api\/shop\/me$/, null, async ({ req, body }) => ({ customer: await customers.update(database, await needCustomer(req), body) })],
+    ["POST", /^\/api\/shop\/me\/password$/, null, async ({ req, body }) => customers.changePassword(database, await needCustomer(req), body)],
+    ["GET", /^\/api\/shop\/my\/orders$/, null, async ({ req }) => customers.myOrders(database, await needCustomer(req))],
+    ["POST", /^\/api\/shop\/my\/orders\/(\d+)\/cancel$/, null, async ({ req, m }) => customers.cancelOrder(database, await needCustomer(req), m[1])],
+    ["POST", /^\/api\/shop\/orders$/, null, async ({ body, req }) => {
+      const me = await customerOf(req);
+      const made = await shop.placeOrder(database, body, me?.id ?? null);
+      if (me) await customers.rememberAddress(database, me, body).catch(() => {}); // a failure here must not lose the order
+      return made;
+    }],
     // The office works through the orders, and gives products a photo and a description for the shop.
     ["GET", /^\/api\/orders\/counts$/, "manage_orders", () => shop.counts(database)],
     ["GET", /^\/api\/orders$/, "manage_orders", ({ q }) => shop.listOrders(database, { status: q.get("status") || undefined, limit: q.get("limit") })],

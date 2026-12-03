@@ -67,15 +67,18 @@ async function removeImage(db, id, user) {
 }
 
 // A customer places an order. Everything is checked here: the products must still be on sale, the prices are the shop's own, the total is worked out here.
-async function placeOrder(db, body) {
+// A phone number without spaces, dashes or brackets, or null when it cannot be a phone number.
+const cleanPhone = (raw) => { const p = String(raw ?? "").replace(/[\s\-().]/g, ""); return /^\+?\d{9,13}$/.test(p) ? p : null; };
+
+async function placeOrder(db, body, customerId = null) {
   const s = await getSettings(db);
   if (s.shop_open === "0") throw httpError(409, "The shop is not taking orders right now. Please try again later");
   // A hidden field real visitors never fill in: a robot that does gets a normal-looking answer and nothing is saved.
   if (String(body.website || "").trim()) return { order_no: "WEC-0000", total: 0 };
 
   const name = text(body.name, "your name", { min: 2, max: 80 });
-  const phone = String(body.phone ?? "").replace(/[\s\-().]/g, "");
-  if (!/^\+?\d{9,13}$/.test(phone)) throw httpError(400, "Please enter a phone number we can call, for example 077 123 4567");
+  const phone = cleanPhone(body.phone);
+  if (!phone) throw httpError(400, "Please enter a phone number we can call, for example 077 123 4567");
   const address = text(body.address, "your delivery address", { min: 8, max: 300 });
   const district = text(body.district, "the town or district", { max: 60 }) || null;
   const note = text(body.note, "the note", { max: 300 }) || null;
@@ -104,8 +107,8 @@ async function placeOrder(db, body) {
       lines.push({ id: Number(p.id), name: p.name, price: Number(p.list_price), qty });
       total += Number(p.list_price) * qty;
     }
-    const order = await t.get(`INSERT INTO shop_orders (customer_name, phone, address, district, note, total) VALUES (?,?,?,?,?,?) RETURNING id`,
-      name, phone, address, district, note, total);
+    const order = await t.get(`INSERT INTO shop_orders (customer_name, phone, address, district, note, total, customer_id) VALUES (?,?,?,?,?,?,?) RETURNING id`,
+      name, phone, address, district, note, total, customerId);
     for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, product_id, name, unit_price, qty) VALUES (?,?,?,?,?)", order.id, l.id, l.name, l.price, l.qty);
     return { order_no: orderNo(order.id), total, items: lines.reduce((n, l) => n + l.qty, 0) };
   });
@@ -120,12 +123,17 @@ async function listOrders(db, { status, limit } = {}) {
   const rows = status && status !== "all"
     ? await db.all("SELECT * FROM shop_orders WHERE status = ? ORDER BY id DESC LIMIT ?", status, n)
     : await db.all("SELECT * FROM shop_orders ORDER BY id DESC LIMIT ?", n);
-  const lines = rows.length ? await db.all(`SELECT order_id, name, unit_price, qty FROM shop_order_lines WHERE order_id IN (${rows.map(() => "?").join(",")}) ORDER BY id`, ...rows.map((r) => r.id)) : [];
+  return withLines(db, rows);
+}
+
+// Orders with their lines (what was ordered, at the price of that day). Used by the office and by a customer's own order list.
+async function withLines(db, rows) {
+  const lines = rows.length ? await db.all(`SELECT order_id, product_id, name, unit_price, qty FROM shop_order_lines WHERE order_id IN (${rows.map(() => "?").join(",")}) ORDER BY id`, ...rows.map((r) => r.id)) : [];
   const by = new Map();
   for (const l of lines) {
     const k = String(l.order_id);
     if (!by.has(k)) by.set(k, []);
-    by.get(k).push({ name: l.name, price: Number(l.unit_price), qty: Number(l.qty) });
+    by.get(k).push({ product_id: l.product_id === null ? null : Number(l.product_id), name: l.name, price: Number(l.unit_price), qty: Number(l.qty) });
   }
   return rows.map((r) => ({ ...r, id: Number(r.id), total: Number(r.total), order_no: orderNo(r.id), items: by.get(String(r.id)) || [] }));
 }
@@ -149,4 +157,4 @@ async function setOrderStatus(db, id, body, user) {
   return { id: o.id, status };
 }
 
-module.exports = { catalog, image, placeOrder, listOrders, counts, setOrderStatus, setImage, removeImage, orderNo, STATUSES };
+module.exports = { catalog, image, placeOrder, listOrders, withLines, counts, setOrderStatus, setImage, removeImage, orderNo, cleanPhone, STATUSES };

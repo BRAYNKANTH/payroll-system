@@ -346,6 +346,28 @@ CREATE TABLE IF NOT EXISTS shop_order_lines (
   qty        integer NOT NULL CHECK (qty > 0)
 );
 CREATE INDEX IF NOT EXISTS shop_order_lines_order ON shop_order_lines (order_id);
+-- Customers' own accounts on the shop. They are never staff logins: a separate table, separate sessions, and no permissions of any kind.
+-- fails and fail_at slow down someone guessing a password (10 wrong tries, then 15 minutes).
+CREATE TABLE IF NOT EXISTS shop_customers (
+  id            bigserial PRIMARY KEY,
+  name          text NOT NULL CHECK (length(trim(name)) > 0),
+  phone         text NOT NULL,
+  password_hash text NOT NULL,
+  address       text,
+  district      text,
+  fails         integer NOT NULL DEFAULT 0,
+  fail_at       text,
+  created_at    text NOT NULL DEFAULT ${NOW},
+  last_login_at text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_customers_phone ON shop_customers (phone);
+CREATE TABLE IF NOT EXISTS shop_customer_sessions (
+  token_hash  text PRIMARY KEY,
+  customer_id bigint NOT NULL REFERENCES shop_customers (id) ON DELETE CASCADE,
+  expires_at  text NOT NULL
+);
+ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS customer_id bigint;
+CREATE INDEX IF NOT EXISTS shop_orders_customer ON shop_orders (customer_id, id DESC);
 
 -- Stock the hub gives a seller (usually each morning): one row per product given. A seller's stock is everything given minus everything sold.
 CREATE TABLE IF NOT EXISTS stock_issues (
