@@ -25,6 +25,7 @@ const people = require("./people");
 const auth = require("./auth");
 const reports = require("./reports");
 const portal = require("./portal");
+const shop = require("./shop");
 
 const PUBLIC = path.join(__dirname, "public");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -80,24 +81,29 @@ function sessionCookie(req, token, maxAge) {
   return `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isHttps(req) ? "; Secure" : ""}`;
 }
 
+// Two pages share this site: the public shop (shop.html) and the staff system (app.html). The shop lives at /shop and below. The home address / shows
+// the shop to a visitor and the system to someone who is signed in (they carry the sid cookie); /login and every other address open the system.
 function serveStatic(req, res, pathname) {
   let rel;
   try { rel = decodeURIComponent(pathname); } catch { return send(res, 400, "Bad request", "text/plain"); }
-  if (rel === "/" || !path.extname(rel)) rel = "/index.html"; // SPA routes
+  if (rel === "/") rel = cookie(req, "sid") ? "/app.html" : "/shop.html";
+  else if (rel === "/shop" || rel.startsWith("/shop/")) rel = "/shop.html";
+  else if (!path.extname(rel)) rel = "/app.html"; // the system's own pages
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, "Forbidden", "text/plain");
   fs.stat(file, (serr, st) => {
     if (serr || !st.isFile()) return send(res, 404, "Not found", "text/plain");
     // "no-cache" means: ask again each time, but a 304 (nothing changed) costs almost nothing. The tag comes from the file's size and time.
     const etag = `W/"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
-    if (rel !== "/index.html" && req.headers["if-none-match"] === etag) {
+    const isPage = rel === "/app.html" || rel === "/shop.html";
+    if (!isPage && req.headers["if-none-match"] === etag) {
       res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache", ...BASE_HEADERS });
       return res.end();
     }
     fs.readFile(file, (err, data) => {
       if (err) return send(res, 404, "Not found", "text/plain");
       send(res, 200, data, MIME[path.extname(file)] || "application/octet-stream",
-        { "Content-Security-Policy": APP_CSP, "Cache-Control": rel === "/index.html" ? "no-store" : "no-cache", ...(rel === "/index.html" ? {} : { ETag: etag }) });
+        { "Content-Security-Policy": APP_CSP, "Cache-Control": isPage ? "no-store" : "no-cache", ...(isPage ? {} : { ETag: etag }) });
     });
   });
 }
@@ -170,6 +176,17 @@ function createHandler(dbReady) {
       return { ok: true };
     }],
     ["POST", /^\/api\/auth\/password$/, "auth", ({ user, body }) => auth.changeOwnPassword(database, user, body)],
+
+    // The public shop: no sign-in. What customers see (products and prices), a product photo, and placing an order.
+    ["GET", /^\/api\/shop\/catalog$/, null, () => shop.catalog(database)],
+    ["GET", /^\/api\/shop\/image\/(\d+)$/, null, ({ m }) => shop.image(database, m[1])],
+    ["POST", /^\/api\/shop\/orders$/, null, ({ body }) => shop.placeOrder(database, body)],
+    // The office works through the orders, and gives products a photo and a description for the shop.
+    ["GET", /^\/api\/orders\/counts$/, "manage_orders", () => shop.counts(database)],
+    ["GET", /^\/api\/orders$/, "manage_orders", ({ q }) => shop.listOrders(database, { status: q.get("status") || undefined, limit: q.get("limit") })],
+    ["PUT", /^\/api\/orders\/(\d+)$/, "manage_orders", ({ user, body, m }) => shop.setOrderStatus(database, m[1], body, user.username)],
+    ["PUT", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, body, m }) => shop.setImage(database, m[1], body, user.username)],
+    ["DELETE", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, m }) => shop.removeImage(database, m[1], user.username)],
 
     // Staff portal: a signed-in distributor, supervisor or group manager sees only their own figures.
     ["GET", /^\/api\/me\/portal$/, "self", ({ user, q }) => portal.summary(database, user, q.get("period") || new Date().toISOString().slice(0, 7))],
@@ -421,7 +438,7 @@ function createHandler(dbReady) {
       }
       if (out && out.file !== undefined) {
         // An uploaded scan: shown in the browser, but never allowed to run scripts or load anything.
-        return send(res, 200, out.file, out.type, { "Content-Disposition": `inline; filename="${encodeURIComponent(out.filename)}"`,
+        return send(res, 200, out.file, out.type, { "Content-Disposition": `inline; filename="${encodeURIComponent(out.filename)}"`, ...(out.cache ? { "Cache-Control": out.cache } : {}),
           "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; object-src 'self'; sandbox" });
       }
       if (out && out.download !== undefined) {

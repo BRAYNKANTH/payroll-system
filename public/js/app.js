@@ -53,6 +53,8 @@ const NAV = [
   { group: "Insights" },
   { path: "/reports", label: "Reports", icon: "chart", page: "reports", perm: "read" },
   { path: "/audit", label: "Audit trail", icon: "history", page: "audit", perm: "read" },
+  { group: "Shop", perm: "manage_orders" },
+  { path: "/orders", label: "Shop orders", icon: "bag", page: "orders", perm: "manage_orders", ordersBadge: true },
   { group: "My account", perm: "self" },
   { path: "/me", label: "My page", icon: "users", page: "portal", perm: "self" },
   { group: "Administration", perm: "manage_users" },
@@ -106,7 +108,7 @@ function menuItems() {
       if (n.group) { heading = n.group; continue; }
       if (n.roles || n.path === "/team" || !ok(n.perm) || (n.path === "/me" && !u.employee_id)) continue;
       if (n.path === "/morning" || n.hubOnly) continue; // the admin sees the hubs' stock on Stock to hubs; the coachers give it out
-      out.push({ path: n.path, label: n.path === "/" ? "Home" : n.label, icon: n.icon, ...(n.badge ? { badge: true } : {}), ...(heading ? { heading } : {}) });
+      out.push({ path: n.path, label: n.path === "/" ? "Home" : n.label, icon: n.icon, ...(n.badge ? { badge: true } : {}), ...(n.ordersBadge ? { ordersBadge: true } : {}), ...(heading ? { heading } : {}) });
       heading = null;
     }
     return out;
@@ -234,7 +236,7 @@ function shell() {
       <div class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="58" height="58" alt=""><div><div class="brand-name">${esc(state.settings.company_name || "Payroll")}</div><div class="brand-sub">Payroll & hub accounts</div></div></div>
       <button type="button" class="btn ghost icon sidebar-close" id="sidebar-close" aria-label="Close menu">${icon("x")}</button>
       <nav class="nav" id="nav" aria-label="Main">${menuItems().map((m) =>
-        `${m.heading ? `<div class="nav-group">${esc(m.heading)}</div>` : ""}<a href="${m.path}" data-link data-nav="${m.path}" title="${esc(m.label)}">${icon(m.icon)}<span>${esc(m.label)}</span>${m.badge ? `<span class="count" id="pending-count" hidden></span>` : ""}</a>`).join("")}
+        `${m.heading ? `<div class="nav-group">${esc(m.heading)}</div>` : ""}<a href="${m.path}" data-link data-nav="${m.path}" title="${esc(m.label)}">${icon(m.icon)}<span>${esc(m.label)}</span>${m.badge ? `<span class="count" id="pending-count" hidden></span>` : ""}${m.ordersBadge ? `<span class="count" id="orders-count" hidden></span>` : ""}</a>`).join("")}
       </nav>
       <div class="sidebar-foot">Signed in as <b>${esc(u.username)}</b><br>${esc(roleText(u.role))}${u.hub ? ` · hub ${esc(u.hub)}` : ""}</div>
     </aside>
@@ -261,6 +263,7 @@ function shell() {
           <div class="menu" id="user-menu" hidden>
             <div style="padding:8px 10px"><b>${esc(u.full_name)}</b><div class="faint text-sm">${esc(u.username)} · ${esc(roleText(u.role))}</div></div><hr>
             <a href="/help" data-link id="menu-help">${icon("info")} Help</a>
+            <a href="/shop" target="_blank" rel="noopener" id="menu-shop">${icon("bag")} View the shop</a>
             <a href="/account" data-link id="menu-account">${icon("lock")} Change password</a>
             <button type="button" id="logout">${icon("logout")} Sign out</button>
           </div>
@@ -403,6 +406,16 @@ export async function refreshPending() {
     if (el) { el.textContent = q.length; el.hidden = !q.length; el.setAttribute("aria-label", `${q.length} waiting`); }
     const dot = $("#more-dot");
     if (dot) { dot.hidden = !(q.length && can("review")); dot.setAttribute("aria-label", `${q.length} entries need review`); }
+  } catch { /* ignore */ }
+}
+
+// The number of new shop orders waiting, beside "Shop orders" in the menu.
+export async function refreshOrders() {
+  if (!can("manage_orders")) return;
+  try {
+    const c = await get("/api/orders/counts");
+    const el = $("#orders-count");
+    if (el) { el.textContent = c.new; el.hidden = !c.new; el.setAttribute("aria-label", `${c.new} new orders`); }
   } catch { /* ignore */ }
 }
 
@@ -663,8 +676,10 @@ export async function boot() {
   else [state.hubs, state.settings] = await Promise.all([get("/api/hubs"), get("/api/settings")]);
   if (state.user.hub) state.hub = state.user.hub;
   else if (state.hub && !state.hubs.some((h) => h.code === state.hub)) state.hub = "";
+  if (location.pathname === "/login") history.replaceState({}, "", "/"); // signed in: /login is only the sign-in address
   shell();
   await render();
+  refreshOrders();
   warmPages();
 }
 

@@ -20,6 +20,12 @@ export default {
           <div class="field"><label>Company name</label><input class="input" name="company_name" value="${s.company_name}"></div>
         </div></div>
 
+        <div class="card"><div class="card-head"><div><h2>Public shop</h2><div class="sub">The shop customers see at the home address. They order, you phone them, they pay in cash on delivery.</div></div></div><div class="card-body form-grid">
+          <div class="field full"><label class="check"><input type="checkbox" name="shop_open" ${s.shop_open !== "0" ? "checked" : ""}> The shop is taking orders</label><span class="hint">Untick to stop new orders for a while. Customers still see the products.</span></div>
+          <div class="field"><label>Phone number shown to customers</label><input class="input" name="shop_phone" inputmode="tel" maxlength="40" value="${s.shop_phone || ""}"></div>
+          <div class="field full"><label>Note shown in the shop and on the checkout</label><input class="input" name="shop_note" maxlength="300" value="${s.shop_note || ""}"><span class="hint">For example how delivery works and when you phone the customer.</span></div>
+        </div></div>
+
         <div class="card"><div class="card-head"><div><h2>Payroll rules</h2><div class="sub">Changes apply the next time a month is calculated</div></div></div><div class="card-body form-grid">
           <div class="field"><label>Flag when net pay changes by more than (%)</label><input class="input" name="net_pay_change_threshold" inputmode="decimal" value="${+(s.net_pay_change_threshold * 100).toFixed(4)}"></div>
           <div class="field"><label>Flag stock shortfall above (Rs / month)</label><input class="input" name="stock_shortfall_threshold" inputmode="decimal" value="${s.stock_shortfall_threshold / 100}"></div>
@@ -110,7 +116,7 @@ export default {
         }
         const saved = await put("/api/settings", {
           position_defaults: JSON.stringify(position_defaults),
-          company_name: f.get("company_name"), company_account_no: f.get("company_account_no"),
+          company_name: f.get("company_name"), shop_open: f.get("shop_open") ? "1" : "0", shop_phone: f.get("shop_phone"), shop_note: f.get("shop_note"), company_account_no: f.get("company_account_no"),
           net_pay_change_threshold: Number(f.get("net_pay_change_threshold")) / 100,
           stock_shortfall_threshold: f.get("stock_shortfall_threshold"),
           closed_weekdays: f.getAll("closed").join(","),

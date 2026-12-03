@@ -47,6 +47,7 @@ export default {
         { key: "profit", label: "Profit per unit", align: "r", render: (p) => html`<b class="${p.profit < 0 ? "neg" : ""}">${money(p.profit)}</b>` },
         { key: "margin", label: "Of the price", align: "r", render: (p) => html`<span class="${p.profit < 0 ? "neg" : ""}">${pct(p.margin, 1)}</span>` },
         { key: "status", label: "Status", render: (p) => badge(p.status) },
+        { key: "in_shop", label: "In the shop", render: (p) => (p.status === "active" && p.in_shop ? badge("green", "Shown") : badge("plain", "Hidden")) },
         // Small buttons: add stock to this product, or delete it. They sit inside the row but do not open the edit panel.
         { key: "", label: "", sort: false, render: (p) => html`<span class="row-tools"><button type="button" class="btn sm" data-add-stock="${p.id}" aria-label="Add stock to ${p.name}">${icon("plus")} Stock</button>
           <button type="button" class="btn sm danger-ghost" data-del-product="${p.id}" aria-label="Delete ${p.name}">${icon("trash")}</button></span>` },
@@ -115,6 +116,15 @@ export default {
             </div>
             <ul class="os-list" id="os-list" aria-label="Latest stock added"></ul>
           </section>` : ""}
+          <section class="shop-box full" aria-label="Public shop">
+            <h3>In the public shop</h3>
+            <label class="check"><input type="checkbox" name="in_shop" ${!p || p.in_shop ? "checked" : ""}> Show this product in the shop (only while its status is Active)</label>
+            <div class="field"><label for="pf-desc">Short description (optional)</label><textarea class="input" id="pf-desc" name="description" rows="2" maxlength="400" placeholder="What the customer should know, for example size or pack">${p?.description || ""}</textarea></div>
+            ${p ? html`<div class="shop-photo"><div id="ph-box"></div>
+              <div><input type="file" id="ph-file" accept="image/jpeg,image/png,image/webp" class="sr-only"><button type="button" class="btn sm" id="ph-pick">${icon("upload")} Choose photo</button>
+              <button type="button" class="btn sm danger-ghost" id="ph-del" ${p.has_image ? "" : "hidden"}>Remove photo</button>
+              <div class="hint" id="ph-hint">A clear picture of the product. It is made small automatically.</div></div></div>` : html`<div class="hint">Add a photo after saving the product.</div>`}
+          </section>
           <section class="pprev full" aria-label="Profit preview" aria-live="polite">
             <h3>Profit preview</h3>
             <dl>
@@ -194,18 +204,42 @@ export default {
           await reload();
         });
       }
+      if (p) { // the photo: shrunk in the browser to about 800 px, then saved at once (it does not wait for Save)
+        const box = $("#ph-box", d.panel), delBtn = $("#ph-del", d.panel);
+        const showPhoto = (on) => { box.innerHTML = on ? `<img src="/api/shop/image/${p.id}?t=${Date.now()}" alt="Photo of ${esc(p.name)}" class="shop-photo-img">` : `<div class="ph">No photo</div>`; delBtn.hidden = !on; };
+        showPhoto(p.has_image && p.status === "active" && p.in_shop);
+        if (p.has_image && !(p.status === "active" && p.in_shop)) { box.innerHTML = `<div class="ph">Photo saved<br>(hidden)</div>`; delBtn.hidden = false; }
+        $("#ph-pick", d.panel).onclick = () => $("#ph-file", d.panel).click();
+        $("#ph-file", d.panel).onchange = (ev) => busy($("#ph-pick", d.panel), async () => {
+          const file = ev.target.files[0]; ev.target.value = "";
+          if (!file) return;
+          if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Choose a JPEG, PNG or WebP picture");
+          const bmp = await createImageBitmap(file);
+          const k = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
+          const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+          const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+          const data = c.toDataURL("image/jpeg", 0.82);
+          await put(`/api/products/${p.id}/image`, { data });
+          p.has_image = true;
+          if (p.status === "active" && p.in_shop) showPhoto(true); else { box.innerHTML = `<div class="ph">Photo saved<br>(hidden)</div>`; delBtn.hidden = false; }
+          toast("Photo saved");
+        });
+        delBtn.onclick = (ev) => busy(ev.currentTarget, async () => { await del(`/api/products/${p.id}/image`); p.has_image = false; showPhoto(false); toast("Photo removed"); });
+      }
       $("#pf-save", d.panel).onclick = (e) => busy(e.currentTarget, async () => {
         const bad = (el, msg) => { el.setAttribute("aria-invalid", "true"); el.focus(); throw new Error(msg); };
         if (!f.name.value.trim()) bad(f.name, "Enter the product's name");
         if (!(parseAmount(f.cost_price.value) >= 0) || !f.cost_price.value.trim()) bad(f.cost_price, "Enter the purchase price, for example 300");
         if (!(parseAmount(f.list_price.value) > 0)) bad(f.list_price, "Enter the selling price, for example 850");
         const v = Object.fromEntries(new FormData(f));
+        v.in_shop = f.in_shop.checked;
         const open = Number(String(v.open_qty || "").replace(/,/g, ""));
         if (!p && v.open_qty && (!Number.isInteger(open) || open < 0)) bad(f.open_qty, "Starting stock must be a whole number, or leave it empty");
         delete v.open_qty;
         if (p) await put(`/api/products/${p.id}`, v);
         else {
           const made = await post("/api/products", v);
+          if (v.description || !v.in_shop) await put(`/api/products/${made.id}`, { description: v.description, in_shop: v.in_shop });
           if (open > 0) await post(`/api/products/${made.id}/stock`, { qty: open, note: "Starting stock" });
         }
         toast(p ? "Product updated" : `${v.name} added`);

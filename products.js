@@ -37,7 +37,7 @@ async function officeStock(db) {
 
 async function list(db) {
   const settings = await getSettings(db);
-  const rows = await db.all("SELECT * FROM products ORDER BY (status = 'active') DESC, lower(name)");
+  const rows = await db.all("SELECT p.*, EXISTS (SELECT 1 FROM product_images i WHERE i.product_id = p.id) AS has_image FROM products p ORDER BY (p.status = 'active') DESC, lower(p.name)");
   const office = await officeStock(db);
   return rows.map((p) => { const o = office.get(String(p.id)) || { received: 0, sent: 0, left: 0 }; return { ...p, ...economics(p.list_price, p.cost_price, settings), office_stock: o.left, received: o.received, sent: o.sent, damaged: o.damaged || 0 }; });
 }
@@ -135,6 +135,9 @@ async function update(db, id, body, user) {
   if (body.list_price !== undefined) set.list_price = rupees("Selling price", body.list_price, { min: 0.01 });
   if (body.cost_price !== undefined) set.cost_price = rupees("Purchase price", body.cost_price);
   if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw httpError(400, "Invalid status"); set.status = body.status; }
+  // What the public shop shows: a short description, and whether the product is listed there at all.
+  if (body.description !== undefined) { const d = String(body.description ?? "").trim(); if (d.length > 400) throw httpError(400, "The shop description can be up to 400 characters"); set.description = d || null; }
+  if (body.in_shop !== undefined) set.in_shop = body.in_shop === true || body.in_shop === "true" || body.in_shop === "1" || body.in_shop === 1;
   const cols = Object.keys(set).filter((c) => set[c] !== existing[c]);
   if (!cols.length) return existing;
   try {

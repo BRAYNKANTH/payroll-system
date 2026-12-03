@@ -3212,3 +3212,25 @@ html.fx .org-toggle { animation: none; }
 .guide[open] > summary::before { content: "▾"; }
 .guide ol { margin: 0; padding: 0 16px 8px 40px; line-height: 1.6; color: var(--text-2); }
 .guide > .btn { margin: 0 16px 14px; }
+
+/* ---------------------------------------------------------------- shop orders (staff page) */
+.order-list { display: grid; gap: 14px; margin-top: 14px; }
+.order-card { padding: 16px; }
+.order-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.order-no { font-family: var(--font-display, inherit); font-size: 1.05rem; }
+.order-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.order-grid > div > div { margin-bottom: 4px; }
+.order-note { margin-top: 8px; padding: 8px 10px; background: var(--surface-2, var(--surface-3)); border-radius: 8px; }
+.order-lines { list-style: none; margin: 0; padding: 0; }
+.order-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.order-lines .order-total { border-bottom: 0; padding-top: 9px; }
+.order-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.order-actions:empty { display: none; }
+@media (max-width: 720px) { .order-grid { grid-template-columns: 1fr; gap: 12px; } .order-actions .btn { flex: 1 1 140px; } }
+
+/* product photo and shop switch inside the product panel */
+.shop-box { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+.shop-box h3 { margin: 0; font-size: 1rem; }
+.shop-photo { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.shop-photo img, .shop-photo .ph { width: 88px; height: 88px; border-radius: 10px; object-fit: cover; background: var(--surface-3); border: 1px solid var(--border); display: grid; place-items: center; color: var(--text-3); font-size: .8rem; text-align: center; }
+.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }

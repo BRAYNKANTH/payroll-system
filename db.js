@@ -33,6 +33,10 @@ const DEFAULT_SETTINGS = {
   // Of every sale the company pays workers at most 45%: this much to the seller and this much to his manager. Used for product profit.
   product_seller_share: "0.25",
   product_manager_share: "0.20",
+  // The public shop (wec.lk): whether it takes orders, the phone number shown to customers, and a short note about delivery and payment.
+  shop_open: "1",
+  shop_phone: "",
+  shop_note: "We phone you to confirm your order. You pay in cash when it arrives.",
 };
 
 // Timestamps are stored as ISO-8601 UTC text so they compare and serialise exactly like before.
@@ -304,6 +308,44 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at text
 );
 CREATE UNIQUE INDEX IF NOT EXISTS products_name_lower ON products (lower(name));
+
+-- The public shop: what a customer reads about a product, whether it is shown, its photo, and the orders customers place.
+-- A photo is kept apart from the product so the audit trail and backups never carry the picture. Order lines keep the name and price as they were
+-- when the order was placed, and no foreign key to products, so changing or deleting a product never changes an old order.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS in_shop boolean NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS product_images (
+  product_id bigint PRIMARY KEY REFERENCES products (id) ON DELETE CASCADE,
+  mime       text NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  data       text NOT NULL,
+  updated_at text NOT NULL DEFAULT ${NOW}
+);
+CREATE TABLE IF NOT EXISTS shop_orders (
+  id            bigserial PRIMARY KEY,
+  customer_name text NOT NULL CHECK (length(trim(customer_name)) > 0),
+  phone         text NOT NULL,
+  address       text NOT NULL,
+  district      text,
+  note          text,
+  status        text NOT NULL DEFAULT 'new' CHECK (status IN ('new','confirmed','delivered','cancelled')),
+  total         bigint NOT NULL CHECK (total > 0),
+  staff_note    text,
+  created_by    text NOT NULL DEFAULT 'shop',
+  created_at    text NOT NULL DEFAULT ${NOW},
+  updated_by    text,
+  updated_at    text
+);
+CREATE INDEX IF NOT EXISTS shop_orders_status ON shop_orders (status, id DESC);
+CREATE INDEX IF NOT EXISTS shop_orders_phone ON shop_orders (phone, created_at);
+CREATE TABLE IF NOT EXISTS shop_order_lines (
+  id         bigserial PRIMARY KEY,
+  order_id   bigint NOT NULL REFERENCES shop_orders (id) ON DELETE CASCADE,
+  product_id bigint,
+  name       text NOT NULL,
+  unit_price bigint NOT NULL CHECK (unit_price > 0),
+  qty        integer NOT NULL CHECK (qty > 0)
+);
+CREATE INDEX IF NOT EXISTS shop_order_lines_order ON shop_order_lines (order_id);
 
 -- Stock the hub gives a seller (usually each morning): one row per product given. A seller's stock is everything given minus everything sold.
 CREATE TABLE IF NOT EXISTS stock_issues (
@@ -637,6 +679,7 @@ const AUDITED = {
   stock_damage: { key: "id", period: "date" },
   product_receipts: { key: "id", period: "date" },
   sale_lines:  { key: "id", period: "date" },
+  shop_orders: { key: "id", period: null },
 };
 
 function triggerSql() {

@@ -11,7 +11,7 @@ const PERMISSIONS = {
   staff: ["self"], // the staff portal: own figures only, nothing in the office pages
   manager: ["read_team", "self"], // their own people only; "self" is My page
   coacher: ["read", "read_team", "enter_data", "manage_team", "stock", "self"],
-  admin: ["read", "read_team", "enter_data", "manage_staff", "run_payroll", "review", "export", "manage_hubs", "manage_loans", "manage_products", "view_pay", "finalize", "manage_users", "settings", "stock", "approve_cash"],
+  admin: ["read", "read_team", "enter_data", "manage_staff", "run_payroll", "review", "export", "manage_hubs", "manage_loans", "manage_products", "manage_orders", "view_pay", "finalize", "manage_users", "settings", "stock", "approve_cash"],
 };
 // Stock is managed only by each hub's coacher (and viewed by the office). A manager never gets the stock permission, whatever the old "stock keeper" tag says.
 const permissionsOf = (u) => [...(PERMISSIONS[u.role] || [])];
