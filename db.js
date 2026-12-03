@@ -713,16 +713,52 @@ function pgDriver(url) {
   if (neon) pg.neonConfig.webSocketConstructor = globalThis.WebSocket;
   pg.types.setTypeParser(20, (v) => Number(v));   // int8 / bigint
   pg.types.setTypeParser(1700, (v) => Number(v)); // numeric (SUM of bigint)
-  const pool = new pg.Pool(neon ? { connectionString: url, max: Number(process.env.PG_POOL_MAX || 5) } : {
+  // Idle sockets are dropped after 10 s, before Neon or the serverless host closes them behind our back; a dead socket reused by the
+  // next request is what showed up as a bare "ErrorEvent" and a 500 after a page had sat idle.
+  const poolOpts = { max: Number(process.env.PG_POOL_MAX || 5), idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000 };
+  const pool = new pg.Pool(neon ? { connectionString: url, ...poolOpts } : {
     connectionString: url,
-    max: Number(process.env.PG_POOL_MAX || 5),
+    ...poolOpts,
     ssl: /sslmode=disable/.test(url) || /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: true },
   });
+  // An idle client that dies must not crash the process or be handed out again.
+  pool.on("error", (err) => console.error("Idle database connection dropped:", describe(err)));
+  // The Neon WebSocket reports failures as a bare ErrorEvent (not an Error, no message). Turn it into a real Error so it logs usefully.
+  function describe(err) {
+    if (err instanceof Error) return err.message;
+    return err?.message || err?.error?.message || err?.type || String(err);
+  }
+  const asError = (err) => (err instanceof Error ? err : Object.assign(new Error("Database connection failed: " + describe(err)), { connection: true }));
+  // Only a failure to reach the database is retried; an error from a query that ran (a constraint, a lock) never is.
+  const isConnectionFailure = (err) => !!err && (err.connection || !(err instanceof Error) || /Connection terminated|ECONNRESET|EPIPE|socket|WebSocket|timeout exceeded when trying to connect/i.test(err.message || ""));
+  const isRead = (text) => /^\s*(select|with)\b/i.test(text) && !/\b(insert|update|delete)\b/i.test(text);
+  async function run(text, params) {
+    try { return await pool.query(text, params); } catch (e) {
+      if (!isConnectionFailure(e)) throw asError(e);
+      // A read is safe to repeat once on a fresh connection; a write might already have been applied, so it is not.
+      if (!isRead(text)) throw asError(e);
+      try { return await pool.query(text, params); } catch (e2) { throw asError(e2); }
+    }
+  }
+  // Check out a client; one dead connection is replaced once (nothing has run on it yet, so this is always safe).
+  async function connect() {
+    try {
+      const c = await pool.connect();
+      try { await c.query("SELECT 1"); return c; } catch (e) { c.release(e); throw e; }
+    } catch (e) {
+      if (!isConnectionFailure(e)) throw asError(e);
+      try {
+        const c = await pool.connect();
+        try { await c.query("SELECT 1"); return c; } catch (e2) { c.release(e2); throw e2; }
+      } catch (e2) { throw asError(e2); }
+    }
+  }
   return {
-    query: (text, params) => pool.query(text, params),
-    exec: (text) => pool.query(text),
+    query: (text, params) => run(text, params),
+    exec: (text) => run(text),
     async transaction(fn) {
-      const client = await pool.connect();
+      const client = await connect();
+      let broken = null;
       try {
         await client.query("BEGIN");
         const out = await fn({ query: (t, p) => client.query(t, p), exec: (t) => client.query(t) });
@@ -730,9 +766,10 @@ function pgDriver(url) {
         return out;
       } catch (err) {
         await client.query("ROLLBACK").catch(() => {});
-        throw err;
+        broken = isConnectionFailure(err) ? err : null;
+        throw asError(err);
       } finally {
-        client.release();
+        client.release(broken || undefined); // a dead connection is thrown away, not returned to the pool
       }
     },
     close: () => pool.end(),
