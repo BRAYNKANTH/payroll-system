@@ -48,12 +48,13 @@ const unxml = (s) => String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").repla
 const textOf = (xml) => [...String(xml).matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => unxml(m[1])).join("");
 const colIndex = (letters) => letters.toUpperCase().split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 
-function readXlsx(buf) {
+function readXlsx(buf, sheetNo = 0) {
   const files = unzip(buf);
   const shared = files.has("xl/sharedStrings.xml") ? [...files.get("xl/sharedStrings.xml")().toString("utf8").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1])) : [];
   const sheets = [...files.keys()].filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
   if (!sheets.length) throw httpError(400, "That Excel file has no sheet");
-  const xml = files.get(sheets[0])().toString("utf8");
+  if (!sheets[sheetNo]) throw httpError(400, "That Excel file does not have that sheet");
+  const xml = files.get(sheets[sheetNo])().toString("utf8");
   const rows = [];
   for (const rm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const cells = [];

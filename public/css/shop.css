@@ -519,3 +519,16 @@ a.touch { display: inline-block; padding: 12px 4px; margin: -6px 0; }
   .pv-x { background: rgba(255,255,255,.85); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 0; top: 14px; }
 }
 @media (max-width: 640px) and (prefers-reduced-motion: reduce) { .card:active, .btn:active, .tabbar a:active { transform: none; } }
+
+/* a drop-down for the sizes or colours of one item */
+.opt { display: grid; gap: 4px; font-size: .78rem; color: var(--ink-3); margin-top: 4px; }
+.opt .input { width: 100%; min-height: 40px; padding: 6px 10px; font-size: .9rem; color: var(--ink); }
+.pv-body .opt { margin: 6px 0 2px; }
+.pills.cats { margin: 0 0 16px; }
+.pills.cats button small { opacity: .65; margin-left: 4px; }
+@media (max-width: 700px) {
+  .pills.cats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -4px; padding: 2px 4px 6px; }
+  .pills.cats button { white-space: nowrap; flex: 0 0 auto; padding: 7px 14px; min-height: 38px; font-size: .86rem; }
+  .opt { font-size: .7rem; }
+  .opt .input { min-height: 34px; font-size: .78rem; padding: 4px 6px; }
+}

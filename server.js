@@ -26,6 +26,7 @@ const auth = require("./auth");
 const reports = require("./reports");
 const portal = require("./portal");
 const shop = require("./shop");
+const shopcatalog = require("./shopcatalog");
 const customers = require("./customers");
 
 const PUBLIC = path.join(__dirname, "public");
@@ -220,8 +221,13 @@ function createHandler(dbReady) {
     ["GET", /^\/api\/orders$/, "manage_orders", ({ q }) => shop.listOrders(database, { status: q.get("status") || undefined, limit: q.get("limit") })],
     ["PUT", /^\/api\/orders\/(\d+)\/edit$/, "manage_orders", ({ user, body, m }) => shop.editOrder(database, m[1], body, user.username)],
     ["PUT", /^\/api\/orders\/(\d+)$/, "manage_orders", ({ user, body, m }) => shop.setOrderStatus(database, m[1], body, user.username)],
-    ["PUT", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, body, m }) => shop.setImage(database, m[1], body, user.username)],
-    ["DELETE", /^\/api\/products\/(\d+)\/image$/, "manage_products", ({ user, m }) => shop.removeImage(database, m[1], user.username)],
+    // The shop's own catalogue (not the distributors' products): its items, their sizes and colours with prices, and their pictures.
+    ["GET", /^\/api\/shop-items$/, "manage_orders", () => shopcatalog.list(database)],
+    ["POST", /^\/api\/shop-items$/, "manage_orders", ({ user, body }) => shopcatalog.save(database, null, body, user.username)],
+    ["PUT", /^\/api\/shop-items\/(\d+)$/, "manage_orders", ({ user, body, m }) => shopcatalog.save(database, m[1], body, user.username)],
+    ["DELETE", /^\/api\/shop-items\/(\d+)$/, "manage_orders", ({ user, m }) => shopcatalog.remove(database, m[1], user.username)],
+    ["PUT", /^\/api\/shop-items\/(\d+)\/image$/, "manage_orders", ({ user, body, m }) => shop.setImage(database, m[1], body, user.username)],
+    ["DELETE", /^\/api\/shop-items\/(\d+)\/image$/, "manage_orders", ({ user, m }) => shop.removeImage(database, m[1], user.username)],
 
     // Staff portal: a signed-in distributor, supervisor or group manager sees only their own figures.
     ["GET", /^\/api\/me\/portal$/, "self", ({ user, q }) => portal.summary(database, user, q.get("period") || new Date().toISOString().slice(0, 7))],

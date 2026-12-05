@@ -1,8 +1,8 @@
-// The public shop (wec.lk): customers see the active products with their prices and place an order; the office handles the orders.
+// The public shop (wec.lk): customers see the shop's own catalogue with prices and place an order; the office handles the orders.
 //
-//   catalog / image / placeOrder   open to everyone, no sign-in. Prices always come from the products table, never from the customer's browser.
+//   catalog / image / placeOrder   open to everyone, no sign-in. Prices always come from shop_variants, never from the customer's browser.
 //   listOrders / setOrderStatus    the admin (permission manage_orders) works through the orders: new, confirmed, delivered or cancelled.
-//   setImage / removeImage         the admin gives a product a photo for the shop.
+//   setImage / removeImage         the admin gives a catalogue item a photo (the catalogue itself is managed in shopcatalog.js).
 // An order is only a request: it does not touch stock or the payroll sales. Payment is cash on delivery.
 const { withUser, getSettings, httpError } = require("./db");
 
@@ -17,27 +17,33 @@ const text = (raw, label, { min = 0, max }) => {
   return v;
 };
 
-// The shop front: the company's details and every product the customer may order.
+// The shop front: the company's details and everything the customer may order. What is sold here is the shop's own catalogue (shop_items), never
+// the distributors' products. A customer buys a "variant": a size or colour of an item, or the item itself when it has no choice. So `products`
+// has one entry per variant (id = the variant), and entries of the same item share `item`, `name`, the picture and the description; the page groups
+// them into one card with a drop-down. `title` is the full name of that variant, for the cart and for orders. Costs never leave the server.
 async function catalog(db) {
   const s = await getSettings(db);
-  const rows = await db.all(`SELECT p.id, p.name, p.list_price, p.description, i.updated_at AS image_at
-    FROM products p LEFT JOIN product_images i ON i.product_id = p.id
-    WHERE p.status = 'active' AND p.in_shop ORDER BY lower(p.name)`);
-  return {
-    company: s.company_name || "",
-    open: s.shop_open !== "0",
-    phone: s.shop_phone || "",
-    note: s.shop_note || "",
-    products: rows.map((p) => ({ id: Number(p.id), name: p.name, price: Number(p.list_price), description: p.description || "", image: p.image_at || null })),
-  };
+  const items = await db.all(`SELECT i.id, i.name, i.category, i.description, im.updated_at AS image_at
+    FROM shop_items i LEFT JOIN shop_item_images im ON im.item_id = i.id WHERE i.active ORDER BY i.position, lower(i.name)`);
+  const vars = await db.all(`SELECT v.id, v.item_id, v.label, v.price FROM shop_variants v JOIN shop_items i ON i.id = v.item_id
+    WHERE i.active AND v.price IS NOT NULL ORDER BY v.position, v.price, v.id`);
+  const by = new Map();
+  for (const v of vars) { const k = String(v.item_id); if (!by.has(k)) by.set(k, []); by.get(k).push(v); }
+  const products = [];
+  for (const i of items) {
+    for (const v of by.get(String(i.id)) || []) {
+      products.push({ id: Number(v.id), item: Number(i.id), name: i.name, label: v.label || "", title: v.label ? `${i.name} (${v.label})` : i.name,
+        price: Number(v.price), category: i.category, description: i.description || "", image: i.image_at || null });
+    }
+  }
+  return { company: s.company_name || "", open: s.shop_open !== "0", phone: s.shop_phone || "", note: s.shop_note || "", products };
 }
 
-// A product's photo, for the <img> in the shop. Only a product that is shown in the shop has one.
+// An item's photo, for the <img> in the shop. Only an item that is on sale has one.
 async function image(db, id) {
-  const r = await db.get(`SELECT i.mime, i.data FROM product_images i JOIN products p ON p.id = i.product_id
-    WHERE i.product_id = ? AND p.status = 'active' AND p.in_shop`, Number(id));
+  const r = await db.get(`SELECT m.mime, m.data FROM shop_item_images m JOIN shop_items i ON i.id = m.item_id WHERE m.item_id = ? AND i.active`, Number(id));
   if (!r) throw httpError(404, "No picture");
-  return { file: Buffer.from(r.data, "base64"), type: r.mime, filename: `product-${id}`, cache: "public, max-age=86400" };
+  return { file: Buffer.from(r.data, "base64"), type: r.mime, filename: `item-${id}`, cache: "public, max-age=86400" };
 }
 
 function sniff(buf) {
@@ -48,7 +54,7 @@ function sniff(buf) {
 }
 
 async function setImage(db, id, body, user) {
-  const p = await db.get("SELECT id, name FROM products WHERE id = ?", Number(id));
+  const p = await db.get("SELECT id, name FROM shop_items WHERE id = ?", Number(id));
   if (!p) throw httpError(404, "Product not found");
   const b64 = String(body.data || "").replace(/^data:[^,]*;base64,/, "").replace(/\s/g, "");
   if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) throw httpError(400, "Choose a picture (JPEG, PNG or WebP)");
@@ -56,13 +62,13 @@ async function setImage(db, id, body, user) {
   if (buf.length > MAX_IMAGE_BYTES) throw httpError(413, "That picture is too big. Choose a smaller one (under 300 KB)");
   const mime = sniff(buf);
   if (!mime) throw httpError(400, "That file is not a JPEG, PNG or WebP picture");
-  await withUser(db, user, (t) => t.run(`INSERT INTO product_images (product_id, mime, data) VALUES (?,?,?)
-    ON CONFLICT (product_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = now_iso()`, p.id, mime, b64));
+  await withUser(db, user, (t) => t.run(`INSERT INTO shop_item_images (item_id, mime, data) VALUES (?,?,?)
+    ON CONFLICT (item_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = now_iso()`, p.id, mime, b64));
   return { product: p.name, bytes: buf.length };
 }
 
 async function removeImage(db, id, user) {
-  await withUser(db, user, (t) => t.run("DELETE FROM product_images WHERE product_id = ?", Number(id)));
+  await withUser(db, user, (t) => t.run("DELETE FROM shop_item_images WHERE item_id = ?", Number(id)));
   return { removed: true };
 }
 
@@ -102,14 +108,14 @@ async function placeOrder(db, body, customerId = null) {
     let total = 0;
     for (const [id, qty] of asked) {
       if (qty > MAX_QTY) throw httpError(400, `You can order up to ${MAX_QTY} of one product. For more, please phone us`);
-      const p = await t.get("SELECT id, name, list_price FROM products WHERE id = ? AND status = 'active' AND in_shop", id);
+      const p = await t.get("SELECT v.id, v.price, v.label, i.name FROM shop_variants v JOIN shop_items i ON i.id = v.item_id WHERE v.id = ? AND i.active AND v.price IS NOT NULL", id);
       if (!p) throw httpError(409, "One of the products in your cart is no longer available. Please refresh the page and check your cart");
-      lines.push({ id: Number(p.id), name: p.name, price: Number(p.list_price), qty });
-      total += Number(p.list_price) * qty;
+      lines.push({ id: Number(p.id), name: p.label ? `${p.name} (${p.label})` : p.name, price: Number(p.price), qty });
+      total += Number(p.price) * qty;
     }
     const order = await t.get(`INSERT INTO shop_orders (customer_name, phone, address, district, note, total, customer_id) VALUES (?,?,?,?,?,?,?) RETURNING id`,
       name, phone, address, district, note, total, customerId);
-    for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, product_id, name, unit_price, qty) VALUES (?,?,?,?,?)", order.id, l.id, l.name, l.price, l.qty);
+    for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, variant_id, name, unit_price, qty) VALUES (?,?,?,?,?)", order.id, l.id, l.name, l.price, l.qty);
     return { order_no: orderNo(order.id), total, items: lines.reduce((n, l) => n + l.qty, 0) };
   });
 }
@@ -129,7 +135,7 @@ async function listOrders(db, { status, limit } = {}) {
 
 // Orders with their lines (what was ordered, at the price of that day). Used by the office and by a customer's own order list.
 async function withLines(db, rows) {
-  const lines = rows.length ? await db.all(`SELECT order_id, product_id, name, unit_price, qty FROM shop_order_lines WHERE order_id IN (${rows.map(() => "?").join(",")}) ORDER BY id`, ...rows.map((r) => r.id)) : [];
+  const lines = rows.length ? await db.all(`SELECT order_id, variant_id AS product_id, name, unit_price, qty FROM shop_order_lines WHERE order_id IN (${rows.map(() => "?").join(",")}) ORDER BY id`, ...rows.map((r) => r.id)) : [];
   const by = new Map();
   for (const l of lines) {
     const k = String(l.order_id);
@@ -173,7 +179,7 @@ async function editOrder(db, id, body, user) {
   const note = body.note === undefined ? o.note : text(body.note, "the customer's note", { max: 300 }) || null;
   const staffNote = body.staff_note === undefined ? o.staff_note : text(body.staff_note, "the office note", { max: 300 }) || null;
 
-  const old = await db.all("SELECT product_id, name, unit_price FROM shop_order_lines WHERE order_id = ?", o.id);
+  const old = await db.all("SELECT variant_id AS product_id, name, unit_price FROM shop_order_lines WHERE order_id = ?", o.id);
   const oldBy = new Map(old.filter((l) => l.product_id !== null).map((l) => [Number(l.product_id), l]));
   let wanted = null;
   if (body.items !== undefined) {
@@ -202,15 +208,15 @@ async function editOrder(db, id, body, user) {
         let lineName, price;
         if (had) { lineName = had.name; price = w.price ?? Number(had.unit_price); } // an old line keeps its name and price
         else {
-          const p = await t.get("SELECT id, name, list_price FROM products WHERE id = ? AND status = 'active'", pid);
+          const p = await t.get("SELECT v.id, v.price, v.label, i.name FROM shop_variants v JOIN shop_items i ON i.id = v.item_id WHERE v.id = ? AND i.active AND v.price IS NOT NULL", pid);
           if (!p) throw httpError(409, "One of the products is not available any more");
-          lineName = p.name; price = w.price ?? Number(p.list_price);
+          lineName = p.label ? `${p.name} (${p.label})` : p.name; price = w.price ?? Number(p.price);
         }
         lines.push({ pid, lineName, price, qty: w.qty });
         total += price * w.qty;
       }
       await t.run("DELETE FROM shop_order_lines WHERE order_id = ?", o.id);
-      for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, product_id, name, unit_price, qty) VALUES (?,?,?,?,?)", o.id, l.pid, l.lineName, l.price, l.qty);
+      for (const l of lines) await t.run("INSERT INTO shop_order_lines (order_id, variant_id, name, unit_price, qty) VALUES (?,?,?,?,?)", o.id, l.pid, l.lineName, l.price, l.qty);
     }
     await t.run("UPDATE shop_orders SET customer_name = ?, phone = ?, address = ?, district = ?, note = ?, staff_note = ?, total = ?, updated_by = ?, updated_at = now_iso() WHERE id = ?",
       name, phone, address, district, note, staffNote, total, user, o.id);

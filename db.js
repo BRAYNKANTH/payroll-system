@@ -37,6 +37,8 @@ const DEFAULT_SETTINGS = {
   shop_open: "1",
   shop_phone: "",
   shop_note: "We phone you to confirm your order. You pay in cash when it arrives.",
+  // The shop's price rule: a selling price is the cost divided by (1 - this margin), rounded up to the next Rs 10. 60 means 60% of the price is profit.
+  shop_margin: "60",
 };
 
 // Timestamps are stored as ISO-8601 UTC text so they compare and serialise exactly like before.
@@ -368,6 +370,36 @@ CREATE TABLE IF NOT EXISTS shop_customer_sessions (
 );
 ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS customer_id bigint;
 CREATE INDEX IF NOT EXISTS shop_orders_customer ON shop_orders (customer_id, id DESC);
+-- The shop's own catalogue. It is NOT the products the distributors sell in the payroll system: those never appear in the shop and these never
+-- appear in the payroll. An item has one or more variants (a size or a colour, each with its own price); an item with no choice has one variant
+-- with an empty label. Customers buy variants. The photo is kept apart so the audit trail and backups never carry the picture.
+CREATE TABLE IF NOT EXISTS shop_items (
+  id          bigserial PRIMARY KEY,
+  name        text NOT NULL CHECK (length(trim(name)) > 0),
+  category    text NOT NULL DEFAULT 'Other',
+  description text,
+  active      boolean NOT NULL DEFAULT true,
+  position    integer NOT NULL DEFAULT 0,
+  created_at  text NOT NULL DEFAULT ${NOW},
+  updated_at  text NOT NULL DEFAULT ${NOW}
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_items_name ON shop_items (lower(name));
+CREATE TABLE IF NOT EXISTS shop_variants (
+  id       bigserial PRIMARY KEY,
+  item_id  bigint NOT NULL REFERENCES shop_items (id) ON DELETE CASCADE,
+  label    text NOT NULL DEFAULT '',
+  cost     bigint CHECK (cost IS NULL OR cost >= 0),
+  price    bigint CHECK (price IS NULL OR price > 0),
+  position integer NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_variants_label ON shop_variants (item_id, lower(label));
+CREATE TABLE IF NOT EXISTS shop_item_images (
+  item_id    bigint PRIMARY KEY REFERENCES shop_items (id) ON DELETE CASCADE,
+  mime       text NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  data       text NOT NULL,
+  updated_at text NOT NULL DEFAULT ${NOW}
+);
+ALTER TABLE shop_order_lines ADD COLUMN IF NOT EXISTS variant_id bigint;
 
 -- Stock the hub gives a seller (usually each morning): one row per product given. A seller's stock is everything given minus everything sold.
 CREATE TABLE IF NOT EXISTS stock_issues (
@@ -702,6 +734,8 @@ const AUDITED = {
   product_receipts: { key: "id", period: "date" },
   sale_lines:  { key: "id", period: "date" },
   shop_orders: { key: "id", period: null },
+  shop_items: { key: "id", period: null },
+  shop_variants: { key: "id", period: null },
 };
 
 function triggerSql() {

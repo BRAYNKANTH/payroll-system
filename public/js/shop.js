@@ -12,18 +12,31 @@ let me = null;              // the signed-in customer, or null
 let cart = load();          // product id -> pieces
 let query = "";             // the header search
 let sort = "name";          // the product list order
+let cat = "All";            // the category pill that is on
+const chosen = {};          // item id -> the size or colour picked in its drop-down (variant id)
 let orderFilter = "all";    // Your Orders filter
 
 // ---------------------------------------------------------------- helpers
 function load() {
   try {
-    const o = JSON.parse(localStorage.getItem("wec.cart") || "{}");
+    const o = JSON.parse(localStorage.getItem("wec.cart2") || "{}");
     return Object.fromEntries(Object.entries(o).filter(([k, v]) => /^\d+$/.test(k) && Number.isInteger(v) && v > 0 && v <= 100));
   } catch { return {}; }
 }
-function save() { try { localStorage.setItem("wec.cart", JSON.stringify(cart)); } catch { /* private mode: the cart lives until the page closes */ } }
+function save() { try { localStorage.setItem("wec.cart2", JSON.stringify(cart)); } catch { /* private mode: the cart lives until the page closes */ } }
 const money = (c) => "Rs " + (c % 100 === 0 ? (c / 100).toLocaleString("en-US") : (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const product = (id) => shop.products.find((p) => String(p.id) === String(id));
+const product = (id) => shop.products.find((p) => String(p.id) === String(id));   // one buyable size/colour (a "variant")
+// The catalogue lists one entry per size or colour; the shop shows one card per item, with a drop-down when there is a choice.
+function groups() {
+  const m = new Map();
+  for (const p of shop.products) {
+    if (!m.has(p.item)) m.set(p.item, { item: p.item, name: p.name, description: p.description, category: p.category, image: p.image, variants: [] });
+    m.get(p.item).variants.push(p);
+  }
+  return [...m.values()];
+}
+const group = (item) => groups().find((g) => String(g.item) === String(item));
+const pick = (g) => g.variants.find((v) => String(v.id) === String(chosen[g.item])) || g.variants[0];   // the size or colour now chosen for an item
 const items = () => Object.entries(cart).map(([id, qty]) => ({ p: product(id), qty })).filter((x) => x.p);
 const count = () => items().reduce((n, x) => n + x.qty, 0);
 const total = () => items().reduce((n, x) => n + x.p.price * x.qty, 0);
@@ -53,7 +66,7 @@ function kindOf(name) {
   return "box";
 }
 function art(p) {
-  const [bg, mid, deep] = TINTS[hash(p.name) % TINTS.length], id = `g${p.id}`, letter = esc(([...p.name][0] || "?").toUpperCase());
+  const [bg, mid, deep] = TINTS[hash(p.name) % TINTS.length], id = `g${p.item ?? p.id}`, letter = esc(([...p.name][0] || "?").toUpperCase());
   const shape = {
     torch: `<g transform="rotate(-26 200 150)"><polygon points="300,150 420,80 420,220" fill="#fff3b8" opacity=".55"/><rect x="96" y="128" width="170" height="44" rx="12" fill="${deep}"/><rect x="132" y="128" width="9" height="44" fill="#fff" opacity=".22"/><rect x="262" y="114" width="46" height="72" rx="9" fill="${mid}"/><ellipse cx="308" cy="150" rx="8" ry="30" fill="#fff8d6"/><rect x="170" y="140" width="46" height="20" rx="6" fill="#fff" opacity=".85"/></g>`,
     bulb: `<g><g stroke="${mid}" stroke-width="5" stroke-linecap="round"><path d="M200 38v18M126 66l13 13M274 66l-13 13M104 130h18M278 130h18"/></g><circle cx="200" cy="130" r="58" fill="#fff6c7" stroke="${deep}" stroke-width="4"/><path d="M178 190h44v28a22 22 0 0 1-44 0Z" fill="${deep}"/><path d="M180 200h40M180 212h40" stroke="#fff" stroke-width="3" opacity=".5"/><path d="M180 150l10-18 10 18 10-18 10 18" fill="none" stroke="${deep}" stroke-width="4" stroke-linejoin="round"/></g>`,
@@ -65,7 +78,7 @@ function art(p) {
 }
 // A product's picture: the real photo when there is one, else the sample.
 const pic = (p, { soon = true } = {}) => `<div class="thumb">${p.image
-  ? `<img src="/api/shop/image/${p.id}?v=${encodeURIComponent(p.image)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="400" height="300">`
+  ? `<img src="/api/shop/image/${p.item}?v=${encodeURIComponent(p.image)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="400" height="300">`
   : `${art(p)}${soon ? `<span class="soon">Photo coming soon</span>` : ""}`}<span class="sheen" aria-hidden="true"></span></div>`;
 // The same, for a product that is in an old order and may no longer be on sale.
 const picById = (id, name) => { const p = id && product(id); return p ? pic(p, { soon: false }) : `<div class="thumb">${art({ id: `o${id || 0}`, name })}</div>`; };
@@ -110,14 +123,24 @@ function action(p) {
   if (!shop.open) return "";
   const q = cart[p.id] || 0;
   return q
-    ? `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${q}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`
-    : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.name)} to cart">Add to cart</button>`;
+    ? `<div class="step" role="group" aria-label="${esc(p.title)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.title)}">−</button><output aria-live="polite">${q}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.title)}">+</button></div>`
+    : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.title)} to cart">Add to cart</button>`;
 }
-const card = (p, i = 0) => `<li class="card" data-p="${p.id}" style="--i:${Math.min(i, 11)}">${pic(p)}<div class="card-body"><h3><button type="button" class="pv-link" data-act="view" data-id="${p.id}">${esc(p.name)}</button></h3>${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`;
+// The drop-down for an item that comes in sizes or colours; nothing at all for an item with one price.
+const choose = (g, where) => g.variants.length < 2 ? "" : `<label class="opt"><span>Choose size / colour</span><select class="input pick" data-item="${g.item}" data-where="${where}">${g.variants.map((v) => `<option value="${v.id}" ${v.id === pick(g).id ? "selected" : ""}>${esc(v.label)} · ${money(v.price)}</option>`).join("")}</select></label>`;
+const card = (g, i = 0) => { const p = pick(g); return `<li class="card" data-item="${g.item}" style="--i:${Math.min(i, 11)}">${pic(g)}<div class="card-body"><h3><button type="button" class="pv-link" data-act="view" data-item="${g.item}">${esc(g.name)}</button></h3>${g.description ? `<p class="desc">${esc(g.description)}</p>` : ""}${choose(g, "card")}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`; };
 const SORTS = { name: "Name, A to Z", low: "Price, low to high", high: "Price, high to low" };
 function visible() {
-  const rows = shop.products.filter((p) => !query || (p.name + " " + p.description).toLowerCase().includes(query.toLowerCase()));
-  return rows.sort(sort === "low" ? (a, b) => a.price - b.price : sort === "high" ? (a, b) => b.price - a.price : (a, b) => a.name.localeCompare(b.name));
+  const q = query.toLowerCase();
+  const rows = groups().filter((g) => (cat === "All" || g.category === cat) && (!q || (g.name + " " + g.description + " " + g.category + " " + g.variants.map((v) => v.label).join(" ")).toLowerCase().includes(q)));
+  const low = (g) => Math.min(...g.variants.map((v) => v.price));
+  return rows.sort(sort === "low" ? (a, b) => low(a) - low(b) : sort === "high" ? (a, b) => low(b) - low(a) : (a, b) => a.name.localeCompare(b.name));
+}
+// the category pills: only when the shop has more than one category
+function pills() {
+  const all = groups(), names = [...new Set(all.map((g) => g.category))].sort((a, b) => a.localeCompare(b));
+  if (names.length < 2) return "";
+  return `<div class="pills cats" id="cats" role="group" aria-label="Categories">${["All", ...names].map((c) => `<button type="button" data-cat="${esc(c)}" class="${c === cat ? "on" : ""}">${esc(c)} <small>${c === "All" ? all.length : all.filter((g) => g.category === c).length}</small></button>`).join("")}</div>`;
 }
 
 function viewList() {
@@ -135,21 +158,24 @@ function viewList() {
     ${shop.products.length ? `
     <div class="tools" id="products"><div><h2>${searching ? `Results for “${esc(query)}”` : "Products"}</h2><div class="sub" id="count">${plural(shown.length, "product", "products")}${searching ? ` · <a href="/shop" data-nav data-clear>Clear search</a>` : ""}</div></div>
       <label class="sortbox">Sort by <select class="input" id="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${pills()}
     <ul class="grid" id="grid">${shown.map(card).join("")}</ul>
-    <p id="none" class="empty" ${shown.length ? "hidden" : ""}><b>Nothing matches “${esc(query)}”.</b><br>Try a shorter word.</p>`
+    <p id="none" class="empty" ${shown.length ? "hidden" : ""}><b>${esc(noneText())}</b><br>Try a shorter word or another category.</p>`
     : `<div class="empty"><h2>Products are coming soon</h2><p>${shop.phone ? `To order now, please call ${esc(shop.phone)}.` : "Please check again later."}</p></div>`}`;
   $("#sort")?.addEventListener("change", (e) => { sort = e.target.value; redrawGrid(); });
 }
+const noneText = () => (query ? `Nothing matches “${query}”.` : "Nothing in this category yet.");
 function redrawGrid() {
   const grid = $("#grid"); if (!grid) return;
   const shown = visible();
   grid.innerHTML = shown.map(card).join("");
-  const none = $("#none"); none.hidden = !!shown.length; none.querySelector("b").textContent = `Nothing matches “${query}”.`;
+  const none = $("#none"); none.hidden = !!shown.length; none.querySelector("b").textContent = noneText();
+  document.querySelectorAll("#cats button").forEach((b) => b.classList.toggle("on", b.dataset.cat === cat));
   const c = $("#count"); if (c) c.firstChild.textContent = plural(shown.length, "product", "products");
 }
 
 // ---------------------------------------------------------------- the cart
-const stepper = (p, qty) => `<div class="step" role="group" aria-label="${esc(p.name)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.name)}">−</button><output aria-live="polite">${qty}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.name)}">+</button></div>`;
+const stepper = (p, qty) => `<div class="step" role="group" aria-label="${esc(p.title)} quantity"><button type="button" data-act="dec" data-id="${p.id}" aria-label="One less ${esc(p.title)}">−</button><output aria-live="polite">${qty}</output><button type="button" data-act="inc" data-id="${p.id}" aria-label="One more ${esc(p.title)}">+</button></div>`;
 const summaryRows = () => `<div class="sum-row"><span>Items (${count()})</span><span>${money(total())}</span></div><div class="sum-row"><span>Payment</span><span>Cash on delivery</span></div>`;
 
 function viewCart() {
@@ -164,8 +190,8 @@ function viewCart() {
       <section class="box cart-main" aria-label="Items in your cart">
         <div class="cart-head"><span>Items</span><span>Price</span></div>
         <ul class="clines">${list.map(({ p, qty }) => `<li class="cline" data-p="${p.id}">${pic(p, { soon: false })}<div class="cline-main">
-          <b class="cline-name">${esc(p.name)}</b><span class="green">Cash on delivery available</span>
-          <div class="cline-act">${stepper(p, qty)}<button type="button" class="link-btn" data-act="remove" data-id="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button></div></div>
+          <b class="cline-name">${esc(p.title)}</b><span class="green">Cash on delivery available</span>
+          <div class="cline-act">${stepper(p, qty)}<button type="button" class="link-btn" data-act="remove" data-id="${p.id}" aria-label="Delete ${esc(p.title)}">Delete</button></div></div>
           <div class="cline-price"><b>${money(p.price * qty)}</b>${qty > 1 ? `<span class="hint">${money(p.price)} each</span>` : ""}</div></li>`).join("")}</ul>
         <div class="subtotal-line">Subtotal (${plural(count(), "item", "items")}): <b>${money(total())}</b></div>
       </section>
@@ -200,7 +226,7 @@ function viewCheckout() {
         <section class="box"><h2 class="step-h"><span class="n">2</span> Payment method</h2>
           <label class="choice"><input type="radio" name="pay" checked> <span><b>Cash on delivery</b><small>Pay in cash when your order arrives.</small></span></label></section>
         <section class="box"><h2 class="step-h"><span class="n">3</span> Review items</h2>
-          <ul class="rlines">${items().map(({ p, qty }) => `<li>${pic(p, { soon: false })}<div><b>${esc(p.name)}</b><span class="hint">${qty} × ${money(p.price)}</span></div><b>${money(p.price * qty)}</b></li>`).join("")}</ul>
+          <ul class="rlines">${items().map(({ p, qty }) => `<li>${pic(p, { soon: false })}<div><b>${esc(p.title)}</b><span class="hint">${qty} × ${money(p.price)}</span></div><b>${money(p.price * qty)}</b></li>`).join("")}</ul>
           <a class="touch" href="/shop/cart" data-nav>Change items</a></section>
       </div>
       <aside class="box side" aria-label="Order summary"><button class="btn gold block" type="submit" id="send">Place your order</button>
@@ -386,31 +412,41 @@ function viewProfile() {
 // Tapping a product's picture or name opens its details: a large picture, the full description, the price and the same add / quantity buttons.
 // On a phone it rises from the bottom like an app sheet; on a larger screen it is a centred panel.
 const pview = $("#pview");
-function sheetHtml(p) {
-  return `<div class="pv-in" data-p="${p.id}">
+function sheetHtml(g) {
+  const p = pick(g);
+  return `<div class="pv-in" data-item="${g.item}">
     <button type="button" class="pv-x" data-act="close-view" aria-label="Close">×</button>
-    ${pic(p)}
+    ${pic(g)}
     <div class="pv-body">
-      <h2 id="pv-name">${esc(p.name)}</h2>
+      <h2 id="pv-name">${esc(g.name)}</h2>
+      ${choose(g, "sheet")}
       <div class="price">${money(p.price)}</div>
-      <p class="pv-desc">${p.description ? esc(p.description) : "No description yet. Phone us if you would like to know more."}</p>
+      <p class="pv-desc">${g.description ? esc(g.description) : "No description yet. Phone us if you would like to know more."}</p>
       <p class="green">${ICON.cashSm} Pay in cash when your order arrives</p>
       <div class="add">${action(p)}</div>
       ${count() ? `<a class="btn gold block" href="/shop/cart" data-nav>View cart · ${money(total())}</a>` : ""}
     </div></div>`;
 }
-function openView(id) {
-  const p = product(id); if (!p) return;
-  pview.innerHTML = sheetHtml(p);
+function openView(item) {
+  const g = group(item); if (!g) return;
+  pview.innerHTML = sheetHtml(g);
   if (!pview.open) pview.showModal();
 }
 // the sheet and the grid card behind it stay in step with the cart
-function refreshView(id) {
+function refreshView(item) {
   if (!pview.open) return;
-  const p = product(id), slot = pview.querySelector(`[data-p="${id}"]`); if (!p || !slot) return;
+  const g = group(item), slot = pview.querySelector(`[data-item="${item}"]`); if (!g || !slot) return;
   const keep = document.activeElement?.dataset?.act;
-  pview.innerHTML = sheetHtml(p);
+  pview.innerHTML = sheetHtml(g);
   (pview.querySelector(`[data-act="${keep}"]`) || pview.querySelector('[data-act="inc"]') || pview.querySelector('[data-act="add"]'))?.focus();
+}
+// a size or colour was picked: the price and the add button of that card (and of the open sheet) follow
+function repick(item) {
+  const g = group(item); if (!g) return;
+  const p = pick(g), c = main.querySelector(`.card[data-item="${item}"]`);
+  if (c) { c.querySelector(".price").textContent = money(p.price); c.querySelector(".add").innerHTML = action(p); const sel = c.querySelector("select.pick"); if (sel) sel.value = String(p.id); }
+  if (pview.open && pview.querySelector(`[data-item="${item}"]`)) { pview.innerHTML = sheetHtml(g); pview.querySelector("select.pick")?.focus(); }
+  say(`${g.name}: ${p.label}, ${money(p.price)}`);
 }
 // pull the sheet down to close it, as on an iPhone: only from the top of the sheet, and it springs back if not pulled far enough
 let pull = null;
@@ -452,7 +488,7 @@ window.addEventListener("popstate", () => draw({ focus: true }));
 function addToCart(id, qty) { cart[id] = Math.min(100, (cart[id] || 0) + qty); }
 document.addEventListener("click", async (e) => {
   const thumb = e.target.closest(".grid .card .thumb"); // a tap on a card's picture opens the product sheet
-  if (thumb) { openView(thumb.closest(".card").dataset.p); return; }
+  if (thumb) { openView(thumb.closest(".card").dataset.item); return; }
   const link = e.target.closest("a[data-nav]");
   if (link && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) {
     e.preventDefault();
@@ -464,7 +500,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   const act = b.dataset.act, id = b.dataset.id;
-  if (act === "view") { openView(id); return; }
+  if (act === "view") { openView(b.dataset.item); return; }
   if (act === "close-view") { pview.close(); return; }
   if (act === "signout") {
     await api("POST", "/api/shop/logout", {}).catch(() => {});
@@ -487,16 +523,17 @@ document.addEventListener("click", async (e) => {
   }
   const p = product(id);
   if (!p) return;
+  chosen[p.item] = p.id;
   const was = cart[id] || 0;
   if (act === "add") cart[id] = 1;
   else if (act === "inc") cart[id] = Math.min(100, was + 1);
   else if (act === "dec") { if (was > 1) cart[id] = was - 1; else delete cart[id]; }
   else if (act === "remove") delete cart[id];
   save();
-  say(cart[id] ? `${p.name}: ${cart[id]} in your cart` : `${p.name} removed from your cart`);
+  say(cart[id] ? `${p.title}: ${cart[id]} in your cart` : `${p.title} removed from your cart`);
   if (route() === "list") { // only this card changes, so the page does not jump
-    refreshView(id);
-    const slot = main.querySelector(`[data-p="${id}"] .add`);
+    refreshView(p.item);
+    const slot = main.querySelector(`.card[data-item="${p.item}"] .add`);
     if (slot) {
       slot.innerHTML = action(p); if (!pview.open) (slot.querySelector(`[data-act="inc"]`) || slot.querySelector("button"))?.focus();
       if (act === "add") { const c = slot.closest(".card"); c.classList.remove("added"); void c.offsetWidth; c.classList.add("added"); }
@@ -507,6 +544,10 @@ document.addEventListener("click", async (e) => {
     main.querySelector(`[data-p="${id}"] [data-act="inc"]`)?.focus();
   }
 });
+
+// a size or colour picked in a drop-down; and a category pill
+document.addEventListener("change", (e) => { const s = e.target.closest("select.pick"); if (s) { chosen[s.dataset.item] = Number(s.value); repick(s.dataset.item); } });
+document.addEventListener("click", (e) => { const c = e.target.closest("#cats button[data-cat]"); if (c) { cat = c.dataset.cat; redrawGrid(); } });
 
 // the header gets a soft shadow once the page scrolls under it
 const header = $(".bar");

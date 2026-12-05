@@ -55,6 +55,7 @@ const NAV = [
   { path: "/audit", label: "Audit trail", icon: "history", page: "audit", perm: "read" },
   { group: "Shop", perm: "manage_orders" },
   { path: "/orders", label: "Shop orders", icon: "bag", page: "orders", perm: "manage_orders", ordersBadge: true },
+  { path: "/shop-products", label: "Shop products", icon: "box", page: "shopitems", perm: "manage_orders" },
   { group: "My account", perm: "self" },
   { path: "/me", label: "My page", icon: "users", page: "portal", perm: "self" },
   { group: "Administration", perm: "manage_users" },

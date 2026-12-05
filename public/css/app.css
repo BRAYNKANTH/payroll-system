@@ -3244,3 +3244,10 @@ html.fx .org-toggle { animation: none; }
 .eo-total { display: flex; justify-content: space-between; padding-top: 12px; font-size: 1.05rem; }
 .eo-add { margin-top: 12px; }
 @media (max-width: 560px) { .eo-list li { grid-template-columns: 1fr 1fr; } .eo-name { grid-column: 1 / -1; } }
+
+/* Shop products page: the sizes / colours of one item, one row each */
+.vrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.vrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, transparent); }
+.vrow .vf { display: grid; gap: 4px; font-size: .8rem; color: var(--muted, inherit); min-width: 110px; flex: 0 1 140px; }
+.vrow .vf.grow { flex: 1 1 180px; }
+.vrow .vf .input { width: 100%; }

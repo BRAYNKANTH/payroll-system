@@ -6,7 +6,7 @@ const { withUser, httpError, AUDITED } = require("./db");
 
 // Everything in a downloaded or automatic backup. (The audit trail is only in the download; a copy of the backups is never put inside a backup.)
 const BACKUP_TABLES = ["settings", "hubs", "users", "staff", "daily_log", "weekly_log", "stock_recon", "hub_stock", "allowances", "loans", "loan_repayments", "products", "product_receipts",
-  "hub_issues", "stock_issues", "stock_returns", "sale_lines", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "deleted_products", "shop_orders", "shop_order_lines", "shop_customers"];
+  "hub_issues", "stock_issues", "stock_returns", "sale_lines", "periods", "pay_period_summary", "cash_handovers", "cash_book_entries", "salary_payments", "hub_week_counts", "stock_damage", "deleted_products", "shop_orders", "shop_order_lines", "shop_customers", "shop_items", "shop_variants"];
 const KEEP_BACKUPS = 10;
 
 // ---- restore a record from the audit trail

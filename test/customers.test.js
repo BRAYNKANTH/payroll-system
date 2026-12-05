@@ -3,14 +3,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const db = require("../db");
 const auth = require("../auth");
-const products = require("../products");
+const sc = require("../shopcatalog");
 const recovery = require("../recovery");
 const { createServer } = require("../server");
 
 async function setup() {
   const d = await db.open(":memory:");
   await auth.setup(d, { username: "owner", full_name: "Owner", password: "owner-pass-1" });
-  const vim = await products.create(d, { name: "Vim", list_price: 500, cost_price: 200 }, "owner");
+  const made = await sc.save(d, null, { name: "Vim", category: "Home", variants: [{ label: "", cost: 20000, price: 50000 }] }, "owner");
+  const vim = { id: (await sc.list(d)).items.find((i) => i.id === made.id).variants[0].id, item: made.id };
   const srv = createServer(d).listen(0, "127.0.0.1");
   await new Promise((r) => srv.once("listening", r));
   const base = `http://127.0.0.1:${srv.address().port}`;

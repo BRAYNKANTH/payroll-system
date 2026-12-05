@@ -77,7 +77,7 @@ export default {
             <h3 style="margin:6px 0 8px">Items</h3>
             ${canLines ? "" : html`<p class="muted">One product in this order has been removed from the system, so only the details above can be changed.</p>`}
             <div id="eo-lines"></div>
-            ${canLines ? html`<div class="eo-add"><select class="input" id="eo-pick" aria-label="Add a product"><option value="">Add a product…</option>${cat.map((p) => html`<option value="${p.id}">${p.name} · ${rs(p.price)}</option>`)}</select></div>` : ""}
+            ${canLines ? html`<div class="eo-add"><select class="input" id="eo-pick" aria-label="Add a product"><option value="">Add a product…</option>${cat.map((p) => html`<option value="${p.id}">${p.title || p.name} · ${rs(p.price)}</option>`)}</select></div>` : ""}
           </section>
         </form>`.toString(),
         foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="eo-save">Save changes</button>`,
@@ -110,7 +110,7 @@ export default {
         const p = cat.find((x) => String(x.id) === e.target.value); e.target.value = "";
         if (!p) return;
         const have = lines.find((l) => l.product_id === p.id);
-        if (have) have.qty += 1; else lines.push({ product_id: p.id, name: p.name, qty: 1, price: p.price });
+        if (have) have.qty += 1; else lines.push({ product_id: p.id, name: p.title || p.name, qty: 1, price: p.price });
         drawLines();
       });
       const f = $("#eo", d.panel);
