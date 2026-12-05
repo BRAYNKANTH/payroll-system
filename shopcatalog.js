@@ -4,7 +4,7 @@
 // An item has a name, a category, a short description, a picture, and one or more variants. A variant is one thing a customer can buy: a size or a
 // colour with its own price, or just the item itself (an empty label) when there is no choice. Money is whole cents.
 //
-//   sellingPrice(cost, margin)   cost / (1 - margin), rounded UP to the next Rs 10. At a 60% margin the price is cost x 2.5.
+//   sellingPrice(cost, margin)   the cost plus the margin on top of it, rounded UP to the next Rs 10. At 60% the price is cost x 1.6.
 //   list / save / remove         the admin's page
 //   load                         bulk insert: many items at once (from the Excel sheet), updating an item of the same name
 const { withUser, getSettings, httpError } = require("./db");
@@ -15,8 +15,8 @@ const MAX_VARIANTS = 20;
 function sellingPrice(costCents, marginPct = 60) {
   const cost = Math.round(Number(costCents));
   const m = Math.round(Number(marginPct) * 10); // tenths of a percent
-  if (!(cost > 0) || !(m >= 0 && m < 950)) throw httpError(400, "A cost and a margin below 95% are needed to work out a price");
-  const exact = Math.ceil((cost * 1000) / (1000 - m));
+  if (!(cost > 0) || !(m >= 0 && m <= 10000)) throw httpError(400, "A cost and a margin of 0 to 1000% are needed to work out a price");
+  const exact = Math.ceil((cost * (1000 + m)) / 1000);
   return Math.ceil(exact / 1000) * 1000; // up to the next Rs 10
 }
 

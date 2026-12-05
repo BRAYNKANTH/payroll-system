@@ -194,13 +194,14 @@ test("an item's photo must be a real JPEG, PNG or WebP, and only shows while the
   assert.equal((await sc.list(d)).items.find((i) => i.name === "Vim").has_image, false);
 });
 
-test("selling price: cost / (1 - margin), rounded up to the next Rs 10", () => {
-  assert.equal(sc.sellingPrice(100000), 250000);   // Rs 1,000 at 60% -> Rs 2,500
-  assert.equal(sc.sellingPrice(123400), 309000);   // Rs 1,234 -> 3,085 -> up to 3,090
-  assert.equal(sc.sellingPrice(540000, 60), 1350000);
-  assert.equal(sc.sellingPrice(100000, 50), 200000);
+test("selling price: the cost plus the margin on top of it, rounded up to the next Rs 10", () => {
+  assert.equal(sc.sellingPrice(100000), 160000);   // Rs 1,000 + 60% -> Rs 1,600
+  assert.equal(sc.sellingPrice(123400), 198000);   // Rs 1,234 -> 1,974.40 -> up to 1,980
+  assert.equal(sc.sellingPrice(72500), 116000);    // Rs 725 -> 1,160
+  assert.equal(sc.sellingPrice(49500), 79200 + 800); // Rs 495 -> 792 -> up to 800
+  assert.equal(sc.sellingPrice(100000, 50), 150000);
   assert.throws(() => sc.sellingPrice(0), /cost/);
-  assert.throws(() => sc.sellingPrice(100000, 95), /margin/);
+  assert.throws(() => sc.sellingPrice(100000, 1001), /margin/);
 });
 
 test("the admin's catalogue: save, change sizes keeping their ids, hide, delete; bulk load all-or-nothing", async () => {
@@ -209,12 +210,12 @@ test("the admin's catalogue: save, change sizes keeping their ids, hide, delete;
   const a = await sc.save(d, null, { name: "Torch", category: "Lights", variants: [{ label: "", cost: 100000 }] }, "owner");
   let l = await sc.list(d);
   const torch = l.items.find((i) => i.id === a.id);
-  assert.deepEqual([torch.variants[0].cost, torch.variants[0].price, l.margin], [100000, 250000, 60]);
+  assert.deepEqual([torch.variants[0].cost, torch.variants[0].price, l.margin], [100000, 160000, 60]);
   // a size can be added and renamed; one that is sent back keeps its id
   await sc.save(d, a.id, { name: "Torch", category: "Lights", variants: [{ id: torch.variants[0].id, label: "Small", cost: 100000 }, { label: "Large", cost: 200000, price: 520000 }] }, "owner");
   l = await sc.list(d);
   const two = l.items.find((i) => i.id === a.id).variants;
-  assert.deepEqual(two.map((v) => [v.label, v.price]), [["Small", 250000], ["Large", 520000]]);
+  assert.deepEqual(two.map((v) => [v.label, v.price]), [["Small", 160000], ["Large", 520000]]);
   assert.equal(two[0].id, torch.variants[0].id);
   await assert.rejects(() => sc.save(d, a.id, { name: "Torch", variants: [{ label: "A", price: 1000 }, { label: "a", price: 2000 }] }, "owner"), /twice/);
   await assert.rejects(() => sc.save(d, null, { name: "Vim", variants: [{ label: "", price: 1000 }] }, "owner"), /same name|already/);
@@ -243,7 +244,7 @@ test("an item with no price yet is kept but never sold; once priced it appears",
   // a size that has a price is sold; the one without is not
   await sc.save(d, a.id, { name: "Sofa Cover", variants: [{ id: row.variants[0].id, label: "Small", cost: 100000 }, { label: "Large" }] }, "owner");
   const shown = (await shop.catalog(d)).products.filter((p) => p.name === "Sofa Cover");
-  assert.deepEqual(shown.map((p) => [p.label, p.price]), [["Small", 250000]]);
+  assert.deepEqual(shown.map((p) => [p.label, p.price]), [["Small", 160000]]);
   const large = (await sc.list(d)).items.find((i) => i.id === a.id).variants.find((v) => v.label === "Large");
   await assert.rejects(() => shop.placeOrder(d, { ...customer, items: [{ product_id: large.id, qty: 1 }] }), /./);
 });
@@ -260,7 +261,7 @@ test("HTTP: the catalogue pages are for the admin only", async () => {
     const sid = (await call("POST", "/api/auth/login", { username: "owner", password: "owner-pass-1" })).headers.get("set-cookie").split(";")[0];
     const made = await (await call("POST", "/api/shop-items", { name: "Kettle", category: "Kitchen", variants: [{ label: "", cost: 100000 }] }, sid)).json();
     const l = await (await call("GET", "/api/shop-items", null, sid)).json();
-    assert.equal(l.items.find((i) => i.id === made.id).variants[0].price, 250000);
+    assert.equal(l.items.find((i) => i.id === made.id).variants[0].price, 160000);
     assert.equal((await call("PUT", `/api/shop-items/${made.id}/image`, { data: "data:image/jpeg;base64," + JPEG }, sid)).status, 200);
     assert.equal((await call("DELETE", `/api/shop-items/${made.id}`, null, sid)).status, 200);
   } finally { srv.close(); }

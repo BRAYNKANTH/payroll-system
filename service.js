@@ -883,7 +883,7 @@ async function updateSettings(db, body, user) {
     company_name: (v) => String(v).trim(),
     shop_open: (v) => (v === true || v === "1" || v === 1 ? "1" : "0"),
     shop_phone: (v) => { const t = String(v ?? "").trim(); if (t.length > 40) throw httpError(400, "The shop phone number is too long"); return t; },
-    shop_margin: (v) => { const n = Number(v); if (!(n >= 0 && n < 95)) throw httpError(400, "The shop margin must be from 0 to 94 percent"); return String(Math.round(n * 10) / 10); },
+    shop_margin: (v) => { const n = Number(v); if (!(n >= 0 && n <= 1000)) throw httpError(400, "The shop margin must be from 0 to 1000 percent"); return String(Math.round(n * 10) / 10); },
     shop_note: (v) => { const t = String(v ?? "").trim(); if (t.length > 300) throw httpError(400, "The shop note can be up to 300 characters"); return t; },
     manager_commission_threshold: (v) => { const n = Number(v); if (!(n >= 0)) throw httpError(400, "manager_commission_threshold must be ≥ 0"); return String(Math.round(n * 100)); },
     manager_commission_high: (v) => { const n = Number(v); if (!(n >= 0 && n <= 1)) throw httpError(400, "manager_commission_high must be 0–1"); return String(n); },

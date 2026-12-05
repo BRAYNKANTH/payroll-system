@@ -37,7 +37,7 @@ const DEFAULT_SETTINGS = {
   shop_open: "1",
   shop_phone: "",
   shop_note: "We phone you to confirm your order. You pay in cash when it arrives.",
-  // The shop's price rule: a selling price is the cost divided by (1 - this margin), rounded up to the next Rs 10. 60 means 60% of the price is profit.
+  // The shop's price rule: a selling price is the cost plus this percentage of the cost, rounded up to the next Rs 10. 60 means cost x 1.6.
   shop_margin: "60",
 };
 

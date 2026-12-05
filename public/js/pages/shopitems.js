@@ -24,11 +24,11 @@ function matchItem(fileName, rows) {
   const near = rows.filter((i) => { const n = key(i.name); return n.length >= 3 && k.length >= 3 && (k.includes(n) || n.includes(k)); });
   return near.length === 1 ? near[0] : null;
 }
-// The same rule the server uses (shopcatalog.sellingPrice): cost / (1 - margin), up to the next Rs 10. Whole rupees in, whole rupees out.
+// The same rule the server uses (shopcatalog.sellingPrice): the cost plus the margin on top of it, up to the next Rs 10. Whole rupees in, whole rupees out.
 function priceFor(costRs, margin) {
   const c = Math.round(Number(costRs) * 100), m = Math.round(margin * 10);
-  if (!(c > 0) || !(m >= 0 && m < 950)) return null;
-  return Math.ceil(Math.ceil((c * 1000) / (1000 - m)) / 1000) * 10;
+  if (!(c > 0) || !(m >= 0 && m <= 10000)) return null;
+  return Math.ceil(Math.ceil((c * (1000 + m)) / 1000) / 1000) * 10;
 }
 const rupees = (c) => "Rs " + (c / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const priced = (i) => i.variants.some((v) => v.price != null);

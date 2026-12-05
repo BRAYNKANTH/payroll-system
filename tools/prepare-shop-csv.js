@@ -1,5 +1,5 @@
 // One-off: turns the owner's hand-edited "shop-products final.csv" into a clean file the loader can read, with the selling price worked out at the
-// shop's margin (cost / (1 - 60%), up to the next Rs 10). Rows without a cost keep an empty price (the admin prices them later).
+// shop's margin (the cost plus 60% of the cost, up to the next Rs 10). Rows without a cost keep an empty price (the admin prices them later).
 //   node tools/prepare-shop-csv.js
 const fs = require("fs");
 const path = require("path");
@@ -13,7 +13,7 @@ const TEXT_COSTS = {
   "magic expandable garden hose": [["50 ft (15 m)", ""], ["100 ft (30 m)", "1100"]],
   "mini non-stick frying pan set (3 pcs)": [["12 cm", "495"], ["14 cm", "555"], ["16 cm", "625"]],
 };
-const out = [["Picture file (new name)", "Original picture file", "Product name", "Size / colour", "Category", "COST (Rs)", "SELLING PRICE (Rs) at 60% margin"]];
+const out = [["Picture file (new name)", "Original picture file", "Product name", "Size / colour", "Category", "COST (Rs)", "SELLING PRICE (Rs) = cost + 60%"]];
 const notes = [];
 for (const r of rows) {
   const name = s(r[2]); if (!name) continue;
