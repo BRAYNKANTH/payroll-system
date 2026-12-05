@@ -53,6 +53,18 @@ const WITH_EMPLOYEE = "SELECT u.*, s.staff_level, s.stock_keeper, s.status AS em
 const usable = (u) => !!u && u.status === "active" && u.employee_status !== "inactive";
 const findUser = (db, username) => db.get(`${WITH_EMPLOYEE} WHERE lower(u.username) = lower(?)`, String(username || ""));
 
+// Sign-in accepts a username or the employee's mobile number (077 123 4567, 0771234567 and +94771234567 are the same number).
+// The username is tried first; a number is used only when it points at exactly one employee who has a sign-in.
+async function findLoginUser(db, typed) {
+  const byName = await findUser(db, typed);
+  if (byName) return byName;
+  const digits = String(typed || "").replace(/[\s\-().+]/g, "");
+  if (!/^\d{9,13}$/.test(digits)) return null;
+  const rows = await db.all(`${WITH_EMPLOYEE} WHERE s.phone IS NOT NULL AND length(regexp_replace(s.phone, '[^0-9]', '', 'g')) >= 9
+    AND right(regexp_replace(s.phone, '[^0-9]', '', 'g'), 9) = ? LIMIT 2`, digits.slice(-9));
+  return rows.length === 1 ? rows[0] : null;
+}
+
 // A manager sees only the people under them: everyone who reports to them, directly or through others, and themselves.
 async function teamOf(db, employeeId) {
   if (!employeeId) return [];
@@ -82,7 +94,7 @@ async function setup(db, { username, full_name, password }) {
 // Accounts are never locked by failed attempts (the owner's decision): a wrong password only says "incorrect" and is written to the audit trail.
 async function login(db, username, password) {
   const key = String(username || "").toLowerCase();
-  const user = await findUser(db, username);
+  const user = await findLoginUser(db, username);
   const ok = usable(user) && verifyPassword(password, user.password_hash);
   if (!ok) {
     // Never the password, only who tried and why it failed.

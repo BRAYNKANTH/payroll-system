@@ -27,6 +27,21 @@ test("setup creates the first admin only once; bad credentials are refused", asy
   assert.ok(await auth.login(d, "OWNER", PW.owner), "usernames are case-insensitive");
 });
 
+test("sign-in accepts a username or the employee's mobile number in any common format", async () => {
+  const { d, admin } = await setup();
+  await d.run("UPDATE staff SET phone = ? WHERE employee_id = 'G1'", "077 123 4567");
+  await d.run("UPDATE staff SET phone = ? WHERE employee_id = 'G2'", "0771234567"); // the same number on two people is ambiguous
+  await auth.createUser(d, admin, { username: "0779998888", full_name: "G1 login", role: "staff", employee_id: "G1", password: PW.clerk });
+  await d.run("UPDATE staff SET phone = ? WHERE employee_id = 'G2'", "0712223333");
+  assert.ok((await auth.login(d, "0779998888", PW.clerk)).token, "the username still works");
+  await d.run("UPDATE staff SET phone = ? WHERE employee_id = 'G1'", "077 123 4567");
+  for (const typed of ["077 123 4567", "0771234567", "+94771234567", "94771234567", "077-123-4567"]) {
+    try { assert.ok((await auth.login(d, typed, PW.clerk)).token); } catch (e) { throw new Error(`${typed}: ${e.message}`); }
+  }
+  await assert.rejects(() => auth.login(d, "0771234567", "wrong-pass-9"), /Incorrect/);
+  await assert.rejects(() => auth.login(d, "0700000000", PW.clerk), /Incorrect/);
+});
+
 test("failed sign-ins never lock an account (the owner's rule); they are only recorded", async () => {
   const { d, admin } = await setup();
   await auth.createUser(d, admin, { username: "lockme", full_name: "L", role: "coacher", hub: "COL", password: PW.lock });
