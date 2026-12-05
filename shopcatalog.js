@@ -60,7 +60,7 @@ async function list(db) {
   const vars = await db.all("SELECT id, item_id, label, cost, price, position FROM shop_variants ORDER BY position, id");
   const by = new Map();
   for (const v of vars) { const k = String(v.item_id); if (!by.has(k)) by.set(k, []); by.get(k).push({ id: Number(v.id), label: v.label, cost: v.cost === null ? null : Number(v.cost), price: v.price === null ? null : Number(v.price) }); }
-  return { margin: await margin(db), items: items.map((i) => ({ id: Number(i.id), name: i.name, category: i.category, description: i.description || "", active: !!i.active, has_image: !!i.has_image, variants: by.get(String(i.id)) || [] })) };
+  return { margin: await margin(db), items: items.map((i) => ({ id: Number(i.id), name: i.name, category: i.category, option_name: i.option_name || "", description: i.description || "", active: !!i.active, has_image: !!i.has_image, variants: by.get(String(i.id)) || [] })) };
 }
 
 // Create (no id) or change an item and replace its variants. A variant keeps its id when it is sent back with it, so a customer's cart stays valid.
@@ -68,6 +68,7 @@ async function save(db, id, body, user) {
   const m = await margin(db);
   const name = text(body.name, "the product name", { min: 2, max: 120 });
   const category = text(body.category, "the category", { max: 40 }) || "Other";
+  const optionName = text(body.option_name, "what the choices are called", { max: 30 }) || null; // "Size", "Colour", "Length" ... shown above the choices
   const description = text(body.description, "the description", { max: 400 }) || null;
   const active = body.active === undefined ? true : !!body.active;
   const variants = cleanVariants(body.variants, m);
@@ -77,9 +78,9 @@ async function save(db, id, body, user) {
       if (itemId) {
         const had = await t.get("SELECT id FROM shop_items WHERE id = ?", itemId);
         if (!had) throw httpError(404, "Product not found");
-        await t.run("UPDATE shop_items SET name = ?, category = ?, description = ?, active = ?, updated_at = now_iso() WHERE id = ?", name, category, description, active, itemId);
+        await t.run("UPDATE shop_items SET name = ?, category = ?, description = ?, active = ?, option_name = ?, updated_at = now_iso() WHERE id = ?", name, category, description, active, optionName, itemId);
       } else {
-        itemId = Number((await t.get("INSERT INTO shop_items (name, category, description, active) VALUES (?,?,?,?) RETURNING id", name, category, description, active)).id);
+        itemId = Number((await t.get("INSERT INTO shop_items (name, category, description, active, option_name) VALUES (?,?,?,?,?) RETURNING id", name, category, description, active, optionName)).id);
       }
       const old = await t.all("SELECT id FROM shop_variants WHERE item_id = ?", itemId);
       const keep = new Set(variants.filter((v) => v.id).map((v) => v.id));

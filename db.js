@@ -383,6 +383,7 @@ CREATE TABLE IF NOT EXISTS shop_items (
   created_at  text NOT NULL DEFAULT ${NOW},
   updated_at  text NOT NULL DEFAULT ${NOW}
 );
+ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS option_name text;
 CREATE UNIQUE INDEX IF NOT EXISTS shop_items_name ON shop_items (lower(name));
 CREATE TABLE IF NOT EXISTS shop_variants (
   id       bigserial PRIMARY KEY,

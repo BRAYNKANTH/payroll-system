@@ -79,7 +79,7 @@ export default {
 
     // ---------------------------------------------------------------- add or change one item
     function edit(item) {
-      const it = item ? JSON.parse(JSON.stringify(item)) : { name: "", category: "", description: "", active: true, has_image: false, variants: [{ label: "", cost: null, price: 0 }] };
+      const it = item ? JSON.parse(JSON.stringify(item)) : { name: "", category: "", option_name: "", description: "", active: true, has_image: false, variants: [{ label: "", cost: null, price: 0 }] };
       const vrow = (v, n) => `<li class="vrow" data-n="${n}" ${v.id ? `data-id="${v.id}"` : ""}>
         <label class="vf grow">Size / colour<input class="input" data-f="label" maxlength="40" value="${esc(v.label)}" placeholder="${n === 0 ? "Leave empty if there is no choice" : "For example Large, or Red"}"></label>
         <label class="vf">Cost (Rs)<input class="input" data-f="cost" inputmode="decimal" value="${v.cost != null ? v.cost / 100 : ""}"></label>
@@ -94,7 +94,8 @@ export default {
           <div class="field full"><label for="sf-desc">Short description (optional)</label><textarea class="input" id="sf-desc" name="description" rows="2" maxlength="400">${it.description || ""}</textarea></div>
           <section class="shop-box full" aria-label="Prices">
             <h3>Prices <span class="muted text-sm">· margin ${margin}%: type the cost and the selling price fills in; you can change it. Leave both empty to price it later (it is not sold until it has a price)</span></h3>
-            <p class="hint" style="margin:0">If the item comes in sizes or colours, give each its own row and name. Customers pick one from a drop-down.</p>
+            <p class="hint" style="margin:0">If the item comes in sizes or colours, give each its own row and name. Customers pick one with buttons. One product can have 2 choices and another 4 or more: add as many rows as it has.</p>
+            <div class="field"><label for="sf-opt">What the choices are called</label><input class="input" id="sf-opt" name="option_name" maxlength="30" list="sf-opts" value="${it.option_name || ""}" placeholder="Size"><datalist id="sf-opts"><option value="Size"></option><option value="Colour"></option><option value="Length"></option><option value="Pack"></option><option value="Model"></option></datalist><span class="hint">Shown above the buttons, for example “Choose colour”. Leave empty for “Choose size / colour”.</span></div>
             <ul class="vrows" id="vrows" role="list">${raw(it.variants.map(vrow).join(""))}</ul>
             <div><button type="button" class="btn sm" id="vadd">${icon("plus")} Add a size or colour</button></div>
           </section>
@@ -145,7 +146,7 @@ export default {
           return { id: row.dataset.id ? Number(row.dataset.id) : undefined, label: g("label").value.trim(), cost: cost === null ? null : Math.round(cost * 100), price: price === null ? undefined : Math.round(price * 100) };
         });
         if (variants.length > 1 && variants.some((v) => !v.label)) bad($('[data-f="label"]', box), "When there is more than one choice, each needs a size or colour name");
-        const body = { name: f.name.value, category: f.category.value, description: f.description.value, active: f.active.checked, variants };
+        const body = { name: f.name.value, category: f.category.value, option_name: f.option_name.value, description: f.description.value, active: f.active.checked, variants };
         if (item) await put(`/api/shop-items/${item.id}`, body); else await post("/api/shop-items", body);
         toast(item ? "Saved" : `${body.name.trim()} added`);
         d.close(); await reload();

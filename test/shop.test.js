@@ -249,6 +249,17 @@ test("an item with no price yet is kept but never sold; once priced it appears",
   await assert.rejects(() => shop.placeOrder(d, { ...customer, items: [{ product_id: large.id, qty: 1 }] }), /./);
 });
 
+test("an item can name its choices (Size, Colour ...) and each item has as many as it needs", async () => {
+  const { d } = await setup();
+  await sc.save(d, null, { name: "Cap", category: "Wear", option_name: "Colour", variants: [{ label: "Red", price: 100000 }, { label: "Blue", price: 100000 }] }, "owner");
+  await sc.save(d, null, { name: "Shoe", category: "Wear", option_name: "Size", variants: [38, 39, 40, 41].map((n) => ({ label: String(n), price: 500000 })) }, "owner");
+  const p = (await shop.catalog(d)).products;
+  assert.deepEqual([...new Set(p.filter((x) => x.name === "Cap").map((x) => x.option_name))], ["Colour"]);
+  assert.equal(p.filter((x) => x.name === "Cap").length, 2);
+  assert.equal(p.filter((x) => x.name === "Shoe").length, 4);
+  assert.equal((await sc.list(d)).items.find((i) => i.name === "Shoe").option_name, "Size");
+});
+
 test("HTTP: the catalogue pages are for the admin only", async () => {
   const { d } = await setup();
   const srv = createServer(d).listen(0, "127.0.0.1");

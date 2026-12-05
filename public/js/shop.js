@@ -30,7 +30,7 @@ const product = (id) => shop.products.find((p) => String(p.id) === String(id)); 
 function groups() {
   const m = new Map();
   for (const p of shop.products) {
-    if (!m.has(p.item)) m.set(p.item, { item: p.item, name: p.name, description: p.description, category: p.category, image: p.image, variants: [] });
+    if (!m.has(p.item)) m.set(p.item, { item: p.item, name: p.name, description: p.description, category: p.category, optionName: p.option_name, image: p.image, variants: [] });
     m.get(p.item).variants.push(p);
   }
   return [...m.values()];
@@ -127,7 +127,12 @@ function action(p) {
     : `<button type="button" class="btn primary block" data-act="add" data-id="${p.id}" aria-label="Add ${esc(p.title)} to cart">Add to cart</button>`;
 }
 // The drop-down for an item that comes in sizes or colours; nothing at all for an item with one price.
-const choose = (g, where) => g.variants.length < 2 ? "" : `<label class="opt"><span>Choose size / colour</span><select class="input pick" data-item="${g.item}" data-where="${where}">${g.variants.map((v) => `<option value="${v.id}" ${v.id === pick(g).id ? "selected" : ""}>${esc(v.label)} · ${money(v.price)}</option>`).join("")}</select></label>`;
+const choose = (g, where) => {
+  if (g.variants.length < 2) return "";
+  const sel = pick(g), priced = new Set(g.variants.map((v) => v.price)).size > 1;   // show each price on its button only when the prices differ
+  return `<fieldset class="opts"><legend>Choose ${esc((g.optionName || "size / colour").toLowerCase())}</legend><div class="chips">${g.variants.map((v) =>
+    `<label class="chip"><input type="radio" class="pick" name="opt-${where}-${g.item}" value="${v.id}" data-item="${g.item}" ${v.id === sel.id ? "checked" : ""}><span class="chip-l">${esc(v.label)}</span>${priced ? `<small>${money(v.price)}</small>` : ""}</label>`).join("")}</div></fieldset>`;
+};
 const card = (g, i = 0) => { const p = pick(g); return `<li class="card" data-item="${g.item}" style="--i:${Math.min(i, 11)}">${pic(g)}<div class="card-body"><h3><button type="button" class="pv-link" data-act="view" data-item="${g.item}">${esc(g.name)}</button></h3>${g.description ? `<p class="desc">${esc(g.description)}</p>` : ""}${choose(g, "card")}<div class="price">${money(p.price)}</div><div class="add">${action(p)}</div></div></li>`; };
 const SORTS = { name: "Name, A to Z", low: "Price, low to high", high: "Price, high to low" };
 function visible() {
@@ -444,8 +449,8 @@ function refreshView(item) {
 function repick(item) {
   const g = group(item); if (!g) return;
   const p = pick(g), c = main.querySelector(`.card[data-item="${item}"]`);
-  if (c) { c.querySelector(".price").textContent = money(p.price); c.querySelector(".add").innerHTML = action(p); const sel = c.querySelector("select.pick"); if (sel) sel.value = String(p.id); }
-  if (pview.open && pview.querySelector(`[data-item="${item}"]`)) { pview.innerHTML = sheetHtml(g); pview.querySelector("select.pick")?.focus(); }
+  if (c) { c.querySelector(".price").textContent = money(p.price); c.querySelector(".add").innerHTML = action(p); c.querySelectorAll("input.pick").forEach((r) => { r.checked = r.value === String(p.id); }); }
+  if (pview.open && pview.querySelector(`[data-item="${item}"]`)) { pview.innerHTML = sheetHtml(g); pview.querySelector("input.pick:checked")?.focus(); }
   say(`${g.name}: ${p.label}, ${money(p.price)}`);
 }
 // pull the sheet down to close it, as on an iPhone: only from the top of the sheet, and it springs back if not pulled far enough
@@ -546,7 +551,7 @@ document.addEventListener("click", async (e) => {
 });
 
 // a size or colour picked in a drop-down; and a category pill
-document.addEventListener("change", (e) => { const s = e.target.closest("select.pick"); if (s) { chosen[s.dataset.item] = Number(s.value); repick(s.dataset.item); } });
+document.addEventListener("change", (e) => { const s = e.target.closest("input.pick"); if (s) { chosen[s.dataset.item] = Number(s.value); repick(s.dataset.item); } });
 document.addEventListener("click", (e) => { const c = e.target.closest("#cats button[data-cat]"); if (c) { cat = c.dataset.cat; redrawGrid(); } });
 
 // the header gets a soft shadow once the page scrolls under it

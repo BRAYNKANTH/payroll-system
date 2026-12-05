@@ -23,7 +23,7 @@ const text = (raw, label, { min = 0, max }) => {
 // them into one card with a drop-down. `title` is the full name of that variant, for the cart and for orders. Costs never leave the server.
 async function catalog(db) {
   const s = await getSettings(db);
-  const items = await db.all(`SELECT i.id, i.name, i.category, i.description, im.updated_at AS image_at
+  const items = await db.all(`SELECT i.id, i.name, i.category, i.description, i.option_name, im.updated_at AS image_at
     FROM shop_items i LEFT JOIN shop_item_images im ON im.item_id = i.id WHERE i.active ORDER BY i.position, lower(i.name)`);
   const vars = await db.all(`SELECT v.id, v.item_id, v.label, v.price FROM shop_variants v JOIN shop_items i ON i.id = v.item_id
     WHERE i.active AND v.price IS NOT NULL ORDER BY v.position, v.price, v.id`);
@@ -33,7 +33,7 @@ async function catalog(db) {
   for (const i of items) {
     for (const v of by.get(String(i.id)) || []) {
       products.push({ id: Number(v.id), item: Number(i.id), name: i.name, label: v.label || "", title: v.label ? `${i.name} (${v.label})` : i.name,
-        price: Number(v.price), category: i.category, description: i.description || "", image: i.image_at || null });
+        price: Number(v.price), category: i.category, option_name: i.option_name || "", description: i.description || "", image: i.image_at || null });
     }
   }
   return { company: s.company_name || "", open: s.shop_open !== "0", phone: s.shop_phone || "", note: s.shop_note || "", products };
