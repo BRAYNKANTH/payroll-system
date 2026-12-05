@@ -3264,3 +3264,5 @@ html.fx .org-toggle { animation: none; }
 .vrow { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px 10px; align-items: end; }
 .vrow .vf { min-width: 0; flex: none; }
 .vrow .vf.grow { grid-column: 1 / -1; }
+.si-table td:first-child b { overflow-wrap: break-word; }
+.si-table td:first-child, .si-table th:first-child { min-width: 190px; }

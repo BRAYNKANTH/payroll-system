@@ -1,7 +1,7 @@
 // Shop orders: what customers ordered on the public shop (wec.lk). The office phones the customer to confirm, then marks the order delivered.
 import { get, put } from "../api.js";
 import { refreshOrders } from "../app.js";
-import { $, $$, html, esc, rs, dateTime, toast, busy, confirmDialog, emptyState, drawer, parseAmount } from "../ui.js";
+import { $, $$, html, esc, icon, rs, dateTime, toast, busy, confirmDialog, emptyState, drawer, parseAmount } from "../ui.js";
 
 const TABS = [["new", "New"], ["confirmed", "Confirmed"], ["delivered", "Delivered"], ["cancelled", "Cancelled"], ["all", "All"]];
 const LOOK = { new: ["amber", "New"], confirmed: ["blue", "Confirmed"], delivered: ["green", "Delivered"], cancelled: ["red", "Cancelled"] };
@@ -23,7 +23,8 @@ export default {
     const label = ([k, l]) => { const n = k === "all" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[k]; return n ? `${l} (${n})` : l; };
 
     el.innerHTML = html`
-      <div class="page-head"><div><h1>Shop orders</h1><p>Orders customers place on the public shop. Phone the customer to confirm, then mark the order delivered. Customers pay in cash on delivery. <a href="/shop" target="_blank" rel="noopener">Open the shop</a></p></div></div>
+      <div class="page-head"><div><h1>Shop orders</h1><p>Orders customers place on the public shop. Phone the customer to confirm, then mark the order delivered. Customers pay in cash on delivery. <a href="/shop" target="_blank" rel="noopener">Open the shop</a></p></div>
+        <div class="actions"><a class="btn" href="/shop" target="_blank" rel="noopener">${icon("eye")} View shop as a customer</a></div></div>
       <div class="tabs" id="otabs">${TABS.map((t) => html`<button type="button" data-s="${t[0]}" class="${t[0] === tab ? "on" : ""}">${label(t)}</button>`)}</div>
       <div id="pane" class="order-list"></div>`;
 

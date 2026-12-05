@@ -46,7 +46,7 @@ export default {
 
     el.innerHTML = html`
       <div class="page-head"><div><h1>Shop products</h1><p>What wec.lk sells to the public. This list is separate from the products the distributors sell. The selling price is the cost plus a <b id="mg">${margin}%</b> margin, rounded up to the next Rs 10, and you can change any price. <a href="/shop" target="_blank" rel="noopener">Open the shop</a></p></div>
-        <div class="actions"><button class="btn" id="photos">${icon("upload")} Upload photos</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div></div>
+        <div class="actions"><a class="btn" href="/shop" target="_blank" rel="noopener">${icon("eye")} View shop as a customer</a><button class="btn" id="photos">${icon("upload")} Upload photos</button><button class="btn primary" id="add">${icon("plus")} Add product</button></div></div>
       <div class="card"><div class="card-body" style="display:flex;gap:10px;flex-wrap:wrap">
         <input class="input" id="sq" type="search" placeholder="Search products" aria-label="Search products" style="max-width:280px">
         <select class="input" id="sc" aria-label="Category" style="max-width:220px"></select></div>

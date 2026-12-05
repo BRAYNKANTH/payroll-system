@@ -56,6 +56,7 @@ const NAV = [
   { group: "Shop", perm: "manage_orders" },
   { path: "/orders", label: "Shop orders", icon: "bag", page: "orders", perm: "manage_orders", ordersBadge: true },
   { path: "/shop-products", label: "Shop products", icon: "box", page: "shopitems", perm: "manage_orders" },
+  { path: "/shop", label: "View the shop", icon: "eye", external: true, perm: "manage_orders" }, // opens the public shop in a new tab, as a customer sees it
   { group: "My account", perm: "self" },
   { path: "/me", label: "My page", icon: "users", page: "portal", perm: "self" },
   { group: "Administration", perm: "manage_users" },
@@ -109,7 +110,7 @@ function menuItems() {
       if (n.group) { heading = n.group; continue; }
       if (n.roles || n.path === "/team" || !ok(n.perm) || (n.path === "/me" && !u.employee_id)) continue;
       if (n.path === "/morning" || n.hubOnly) continue; // the admin sees the hubs' stock on Stock to hubs; the coachers give it out
-      out.push({ path: n.path, label: n.path === "/" ? "Home" : n.label, icon: n.icon, ...(n.badge ? { badge: true } : {}), ...(n.ordersBadge ? { ordersBadge: true } : {}), ...(heading ? { heading } : {}) });
+      out.push({ path: n.path, label: n.path === "/" ? "Home" : n.label, icon: n.icon, ...(n.badge ? { badge: true } : {}), ...(n.ordersBadge ? { ordersBadge: true } : {}), ...(n.external ? { external: true } : {}), ...(heading ? { heading } : {}) });
       heading = null;
     }
     return out;
@@ -237,7 +238,7 @@ function shell() {
       <div class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="58" height="58" alt=""><div><div class="brand-name">${esc(state.settings.company_name || "Payroll")}</div><div class="brand-sub">Payroll & hub accounts</div></div></div>
       <button type="button" class="btn ghost icon sidebar-close" id="sidebar-close" aria-label="Close menu">${icon("x")}</button>
       <nav class="nav" id="nav" aria-label="Main">${menuItems().map((m) =>
-        `${m.heading ? `<div class="nav-group">${esc(m.heading)}</div>` : ""}<a href="${m.path}" data-link data-nav="${m.path}" title="${esc(m.label)}">${icon(m.icon)}<span>${esc(m.label)}</span>${m.badge ? `<span class="count" id="pending-count" hidden></span>` : ""}${m.ordersBadge ? `<span class="count" id="orders-count" hidden></span>` : ""}</a>`).join("")}
+        `${m.heading ? `<div class="nav-group">${esc(m.heading)}</div>` : ""}<a href="${m.path}" ${m.external ? 'target="_blank" rel="noopener"' : `data-link data-nav="${m.path}"`} title="${esc(m.label)}${m.external ? " (opens in a new tab)" : ""}">${icon(m.icon)}<span>${esc(m.label)}</span>${m.badge ? `<span class="count" id="pending-count" hidden></span>` : ""}${m.ordersBadge ? `<span class="count" id="orders-count" hidden></span>` : ""}</a>`).join("")}
       </nav>
       <div class="sidebar-foot">Signed in as <b>${esc(u.username)}</b><br>${esc(roleText(u.role))}${u.hub ? ` · hub ${esc(u.hub)}` : ""}</div>
     </aside>
