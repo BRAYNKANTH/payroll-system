@@ -546,3 +546,20 @@ a.touch { display: inline-block; padding: 12px 4px; margin: -6px 0; }
   .chip { min-width: 44px; min-height: 36px; padding: 4px 9px; font-size: .78rem; border-radius: 9px; }
   .chip small { font-size: .66rem; }
 }
+
+/* Computers and tablets: a slim top so the products are on the first screen (phones already hide the banner) */
+@media (min-width: 641px) {
+  .hero { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "title act" "text act"; align-items: center; column-gap: 28px; padding: 18px 30px; border-radius: 18px; margin-bottom: 10px; }
+  .hero .eyebrow { display: none; }
+  .hero h1 { grid-area: title; margin: 0; font-size: 1.8rem; max-width: none; }
+  .hero p { grid-area: text; margin: 4px 0 0; font-size: .95rem; max-width: 62ch; }
+  .hero-row { grid-area: act; }
+  .hero-row .btn { min-height: 42px; padding: 0 22px; }
+  .hero::after { width: 220px; height: 220px; right: -60px; top: -100px; }
+  .trust { margin-bottom: 16px; border-radius: 14px; }
+  .trust > div { padding: 10px 18px; }
+  .trust > div:first-child { border-radius: 14px 0 0 14px; } .trust > div:last-child { border-radius: 0 14px 14px 0; }
+  .trust svg { width: 24px; height: 24px; }
+  .tools { margin-bottom: 12px; }
+  .tools h2 { font-size: 1.5rem; } .tools h2::after { margin-top: 6px; height: 2px; }
+}
