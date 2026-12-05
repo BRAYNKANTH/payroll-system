@@ -10,7 +10,7 @@ const rows = readCsv(fs.readFileSync(path.join(DIR, "shop-products final.csv"), 
 const s = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 // Costs typed as text in the owner's file, read by hand: product -> [[choice, cost]]
 const TEXT_COSTS = {
-  "magic expandable garden hose": [["50 ft (15 m)", ""], ["100 ft (30 m)", "1100"]],
+  "magic expandable garden hose": [["100 ft (30 m)", "1100"]],
   "mini non-stick frying pan set (3 pcs)": [["12 cm", "495"], ["14 cm", "555"], ["16 cm", "625"]],
 };
 const out = [["Picture file (new name)", "Original picture file", "Product name", "Size / colour", "Category", "COST (Rs)", "SELLING PRICE (Rs) = cost + 60%"]];
