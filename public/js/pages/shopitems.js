@@ -2,7 +2,7 @@
 // appear in the shop, and nothing here appears in the payroll. An item has a name, a category, a picture and one or more choices (a size or a
 // colour), each with its own cost and selling price. The selling price is worked out from the cost at the shop's margin, and can be changed.
 import { get, post, put, del } from "../api.js";
-import { $, html, raw, esc, rs, toast, busy, confirmDialog, drawer, dataTable, badge, icon, parseAmount } from "../ui.js";
+import { $, html, raw, esc, toast, busy, confirmDialog, drawer, dataTable, badge, icon, parseAmount } from "../ui.js";
 
 // A photo is made small in the browser (about 800 px wide, JPEG) before it is saved, so phone photos of several MB are fine.
 async function shrink(file) {
@@ -30,8 +30,9 @@ function priceFor(costRs, margin) {
   if (!(c > 0) || !(m >= 0 && m < 950)) return null;
   return Math.ceil(Math.ceil((c * 1000) / (1000 - m)) / 1000) * 10;
 }
+const rupees = (c) => "Rs " + (c / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const priced = (i) => i.variants.some((v) => v.price != null);
-const range = (vs) => { const p = vs.filter((v) => v.price != null).map((v) => v.price); if (!p.length) return "No price yet"; const lo = Math.min(...p), hi = Math.max(...p); return lo === hi ? rs(lo) : `${rs(lo)} – ${rs(hi)}`; };
+const range = (vs) => { const p = vs.filter((v) => v.price != null).map((v) => v.price); if (!p.length) return "No price yet"; const lo = Math.min(...p), hi = Math.max(...p); return lo === hi ? rupees(lo) : `${rupees(lo)} – ${rupees(hi)}`; };
 
 export default {
   filters: false,
@@ -59,16 +60,16 @@ export default {
       sc.innerHTML = `<option value="">All categories (${rows.length})</option>${cats().map((c) => `<option value="${esc(c)}" ${c === catFilter ? "selected" : ""}>${esc(c)} (${rows.filter((i) => i.category === c).length})</option>`).join("")}`;
       const shown = rows.filter((i) => (!catFilter || i.category === catFilter) && (!q || (i.name + " " + i.category + " " + i.variants.map((v) => v.label).join(" ")).toLowerCase().includes(q.toLowerCase())));
       $("#list", el).innerHTML = rows.length ? dataTable({
-        rows: shown, empty: "Nothing matches", emptyHint: "Try another word or category.", onRow: (i) => edit(i), rowLabel: (i) => `Edit ${i.name}`, rowAction: "Edit",
+        cls: "si-table", rows: shown, empty: "Nothing matches", emptyHint: "Try another word or category.", onRow: (i) => edit(i), rowLabel: (i) => `Edit ${i.name}`, rowAction: "Edit",
         card: (i) => html`<span class="mc-main"><b>${i.name}</b><span class="mc-sub">${i.category} · ${range(i.variants)}${i.variants.length > 1 ? ` · ${i.variants.length} choices` : ""}</span></span>
           <span class="mc-end">${state(i)}<br><span class="muted">${i.has_image ? "photo" : "no photo"}</span></span>`,
         cols: [
-          { key: "name", label: "Product", render: (i) => html`<b>${i.name}</b>` },
-          { key: "category", label: "Category" },
-          { key: "choices", label: "Sizes / colours", sort: false, render: (i) => (i.variants.length > 1 ? html`${i.variants.map((v) => v.label).join(", ")}` : html`<span class="muted">one price</span>`) },
-          { key: "cost", label: "Cost", align: "r", sort: false, render: (i) => { const c = i.variants.filter((v) => v.cost != null).map((v) => v.cost); return c.length ? (Math.min(...c) === Math.max(...c) ? rs(c[0]) : `${rs(Math.min(...c))} – ${rs(Math.max(...c))}`) : "—"; } },
-          { key: "price", label: "Selling price", align: "r", sort: false, render: (i) => html`<b>${range(i.variants)}</b>` },
-          { key: "active", label: "In the shop", render: (i) => html`${state(i)} <span class="muted text-sm">${i.has_image ? "photo" : "no photo"}</span>` },
+          // The sizes sit under the name, so the table keeps five columns and fits next to the menu
+          { key: "name", label: "Product", render: (i) => html`<b>${i.name}</b>${i.variants.length > 1 ? html`<span class="si-sub">${i.variants.length} choices: ${i.variants.map((v) => v.label).join(", ")}</span>` : ""}` },
+          { key: "category", label: "Category", render: (i) => html`<span class="si-cat">${i.category}</span>` },
+          { key: "cost", label: "Cost", align: "r", sort: false, render: (i) => { const c = i.variants.filter((v) => v.cost != null).map((v) => v.cost); return html`<span class="si-num">${c.length ? (Math.min(...c) === Math.max(...c) ? rupees(c[0]) : `${rupees(Math.min(...c))} – ${rupees(Math.max(...c))}`) : "—"}</span>`; } },
+          { key: "price", label: "Selling price", align: "r", sort: false, render: (i) => html`<b class="si-num ${priced(i) ? "" : "muted"}">${range(i.variants)}</b>` },
+          { key: "active", label: "In the shop", render: (i) => html`${state(i)}<span class="si-sub">${i.has_image ? "has a photo" : "no photo"}</span>` },
         ],
       }) : html`<div class="empty"><h4>No shop products yet</h4><p class="empty-hint">Add the first one, or ask for the catalogue to be loaded from the Excel sheet.</p></div>`;
     }
