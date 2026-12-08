@@ -2,6 +2,7 @@
 //   node tools/load-shop-catalog.js <folder or database address> [--file=golive/shop-catalog/shop-products.xlsx] [--images=golive/shop-catalog/images]
 //                                                                  CHECK ONLY (reads the sheet, changes nothing)
 //   node tools/load-shop-catalog.js <folder or database address> --apply --yes-i-have-a-backup
+//   --new-only   leave products already in the shop untouched (their costs, prices and pictures are kept); only add the others
 //   With no address it uses DATABASE_URL (run it with: node --env-file=.env tools/load-shop-catalog.js ...).
 // File: the cleaned CSV ("shop-products final priced.csv", made by tools/prepare-shop-csv.js), or the Excel sheet. Excel: "Products" (first sheet) has one row per product: name, category, description, picture file and COST (Rs). "Sizes and options" (second
 // sheet) has one row per size or colour with its own cost; a product that has rows there uses them. The selling price is the cost at the shop's margin
@@ -66,6 +67,13 @@ const rupees = (v) => { const t = s(v).replace(/,/g, ""); if (t === "") return n
       if (!variants.length) { missing.push(name); continue; }
       items.push({ name, category: s(r[4]) || "Other", description: s(r[5]), file: /\.(jpe?g|png|webp)$/i.test(s(r[2])) ? s(r[2]) : "", variants });
     }
+  }
+  if (flag("--new-only")) {
+    const have = new Set((await d.all("SELECT lower(name) AS k FROM shop_items")).map((r) => r.k));
+    const skipped = items.filter((it) => have.has(it.name.toLowerCase()));
+    for (const it of skipped) items.splice(items.indexOf(it), 1);
+    if (skipped.length) console.log(`Already in the shop, left as they are: ${skipped.length}`);
+    if (!items.length) { console.log("Nothing new to add."); await d.close(); return; }
   }
   console.log(`File: ${FILE}
 Margin: ${margin}%   Products: ${items.length}   (a choice with no cost yet is saved with no price and is not sold until the admin prices it)`);

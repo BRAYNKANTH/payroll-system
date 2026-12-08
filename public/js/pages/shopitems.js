@@ -84,7 +84,8 @@ export default {
         <label class="vf grow">Size / colour<input class="input" data-f="label" maxlength="40" value="${esc(v.label)}" placeholder="${n === 0 ? "Leave empty if there is no choice" : "For example Large, or Red"}"></label>
         <label class="vf">Cost (Rs)<input class="input" data-f="cost" inputmode="decimal" value="${v.cost != null ? v.cost / 100 : ""}"></label>
         <label class="vf">Selling price (Rs)<input class="input" data-f="price" inputmode="decimal" value="${v.price ? v.price / 100 : ""}" data-auto="${v.price ? "" : "1"}"></label>
-        <button type="button" class="btn sm danger-ghost" data-rm aria-label="Remove this choice">Remove</button></li>`;
+        <button type="button" class="btn sm danger-ghost" data-rm aria-label="Remove this choice">Remove</button>
+        <div class="vsug" aria-live="polite" hidden><span></span><button type="button" class="btn sm" data-use></button></div></li>`;
       const d = drawer({
         title: item ? `Edit ${item.name}` : "Add a shop product",
         body: html`<form id="sf" class="form-grid" autocomplete="off" novalidate>
@@ -108,14 +109,28 @@ export default {
       });
       const p = d.panel, f = $("#sf", p), box = $("#vrows", p);
       f.addEventListener("submit", (e) => e.preventDefault());
+      // Under each row: the price the margin rule suggests for that cost, with a button to take it when the price in the box is something else
+      const suggest = (row) => {
+        const tip = $(".vsug", row), v = priceFor(parseAmount($('[data-f="cost"]', row).value), margin);
+        tip.hidden = !v;
+        if (!v) return;
+        const same = parseAmount($('[data-f="price"]', row).value) === v, use = $("[data-use]", tip);
+        $("span", tip).textContent = `Suggested price: Rs ${v.toLocaleString("en-US")} (cost + ${margin}%)${same ? " ✓" : ""}`;
+        use.hidden = same; use.textContent = `Use Rs ${v.toLocaleString("en-US")}`; use.dataset.use = String(v);
+      };
+      [...box.children].forEach(suggest);
       // typing a cost fills in the selling price, until the person has typed a price of their own
       box.addEventListener("input", (e) => {
         const row = e.target.closest(".vrow"); if (!row) return;
         const price = $('[data-f="price"]', row);
         if (e.target.dataset.f === "price") price.dataset.auto = "";
         if (e.target.dataset.f === "cost" && price.dataset.auto !== "") { const v = priceFor(parseAmount(e.target.value), margin); if (v) { price.value = String(v); price.dataset.auto = "1"; } }
+        suggest(row);
       });
-      box.addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (!b) return; if (box.children.length < 2) { toast("An item needs at least one price", "warn"); return; } b.closest(".vrow").remove(); });
+      box.addEventListener("click", (e) => {
+        const use = e.target.closest("[data-use]");
+        if (use) { const row = use.closest(".vrow"), price = $('[data-f="price"]', row); price.value = use.dataset.use; price.dataset.auto = "1"; suggest(row); price.focus(); return; }
+        const b = e.target.closest("[data-rm]"); if (!b) return; if (box.children.length < 2) { toast("An item needs at least one price", "warn"); return; } b.closest(".vrow").remove(); });
       $("#vadd", p).onclick = () => { box.insertAdjacentHTML("beforeend", vrow({ label: "", cost: null, price: 0 }, box.children.length)); box.lastElementChild.querySelector("input").focus(); };
 
       if (item) { // the photo is saved at once, it does not wait for Save
