@@ -214,9 +214,29 @@ export default {
         });
         $("#os-list", d.panel).onclick = (e) => busy(e.target.closest("[data-rm]") || e.target, async () => {
           const b = e.target.closest("[data-rm]"); if (!b) return;
-          if (!(await confirmDialog({ title: "Delete this stock line?", message: `The ${Number(b.dataset.qty)} pieces added on ${dateText(b.dataset.date)} come off the office stock of this product.`, confirmText: "Delete", danger: true }))) return;
-          await del(`/api/product-stock/${b.dataset.rm}`);
-          toast("Stock line removed");
+          if (state.user.role !== "admin") {
+            if (!(await confirmDialog({ title: "Delete this stock line?", message: `The ${Number(b.dataset.qty)} pieces added on ${dateText(b.dataset.date)} come off the office stock of this product.`, confirmText: "Delete", danger: true }))) return;
+            await del(`/api/product-stock/${b.dataset.rm}`);
+            toast("Stock line removed");
+          } else {
+            // Pieces that already went to hubs or sellers are taken back in the same step, after showing exactly which.
+            const plan = await post(`/api/product-stock/${b.dataset.rm}/remove`, { preview: true });
+            if (plan.stays >= plan.qty) throw new Error(`All ${plan.qty} pieces of this line are already sold, damaged or in a closed month, so it cannot be removed`);
+            // One line per hub and per seller, with a total on top, so a long list stays readable.
+            const sum = (list, name) => [...list.reduce((m, x) => m.set(name(x), (m.get(name(x)) || 0) + x.take), new Map())];
+            const hubs = sum(plan.from_hubs, (x) => x.hub), sellers = sum(plan.from_sellers, (x) => `${x.seller} (${x.hub})`);
+            const total = (list) => list.reduce((n, x) => n + x[1], 0);
+            const rows = [
+              hubs.length ? `<li><b>${total(hubs)}</b> pieces come back from the hubs: ${hubs.map(([n, q]) => `${esc(n)} <b>${q}</b>`).join(", ")}</li>` : "",
+              sellers.length ? `<li><b>${total(sellers)}</b> of them are first taken back from ${sellers.length} ${sellers.length === 1 ? "seller" : "sellers"}: ${sellers.slice(0, 8).map(([n, q]) => `${esc(n)} <b>${q}</b>`).join(", ")}${sellers.length > 8 ? ` and ${sellers.length - 8} more` : ""}</li>` : "",
+              plan.stays ? `<li>The line stays at <b>+${plan.stays}</b>: those pieces are sold, damaged or in a closed month</li>`
+                : `<li>The line <b>+${plan.qty}</b> of ${dateText(plan.date)} is <b>deleted</b></li>`,
+            ].join("");
+            if (!(await confirmDialog({ title: plan.from_hubs.length ? "These things will be taken back" : "Delete this stock line?", confirmText: plan.from_hubs.length ? "Yes, remove it" : "Delete", danger: true,
+              message: `<ul style="margin:0;padding-left:18px;line-height:1.7;max-height:45vh;overflow:auto">${rows}</ul>` }))) return;
+            await post(`/api/product-stock/${b.dataset.rm}/remove`, { expect: plan.check });
+            toast(plan.stays ? `Removed, except ${plan.stays} already used` : "Stock line removed");
+          }
           await drawStock();
           await reload();
         });

@@ -339,3 +339,25 @@ test("setting the counted office stock changes only the added lines, never what 
   await assert.rejects(() => products.setStock(d, shine, { count: -1 }, "admin"), /whole number/);
   await assert.rejects(() => products.setStock(d, shine, { count: 5, expect: 99 }, "admin"), /Check the change again/);
 });
+
+test("removing an office stock line takes its pieces back from hubs and sellers; what was sold stays", async () => {
+  const { d, shine, hubHead, seller } = await setup({ hubStock: false });
+  await products.setStock(d, shine, { count: 0 }, "admin");
+  await products.addStock(d, shine, { qty: 100 }, "admin");
+  const line = (await d.get("SELECT id FROM product_receipts WHERE product_id = ?", shine)).id;
+  await pos.giveToHub(d, ADMIN, { hub: "H1", lines: [{ product_id: shine, qty: 60 }] });
+  await pos.giveToHub(d, ADMIN, { hub: "H2", lines: [{ product_id: shine, qty: 30 }] });
+  await give(d, hubHead, { employee_id: "D1", lines: [{ product_id: shine, qty: 20 }] }, "H1");
+  await pos.sell(d, seller, { product_id: shine, qty: 5 });
+  await assert.rejects(() => products.removeStock(d, line, "admin"), /already been sent/);
+  const plan = await products.removeLine(d, line, { preview: true }, "admin");
+  assert.equal(plan.stays, 5);
+  assert.equal(plan.from_sellers.reduce((n, x) => n + x.take, 0), 15);
+  assert.equal((await d.get("SELECT COUNT(*) AS n FROM hub_issues")).n * 1, 2, "a preview changes nothing");
+  await assert.rejects(() => products.removeLine(d, line, { expect: "old" }, "admin"), /changed since/);
+  await products.removeLine(d, line, { expect: plan.check }, "admin");
+  assert.equal((await d.get("SELECT qty FROM product_receipts WHERE id = ?", line)).qty, 5);
+  assert.equal((await pos.poolOf(d, "H1")).get(String(shine))?.left || 0, 0);
+  assert.equal((await pos.stockOf(d, "D1", require("../sales").today())).get(String(shine)).left, 0);
+  assert.equal((await products.officeStock(d)).get(String(shine)).left, 0);
+});

@@ -144,6 +144,69 @@ async function setStock(db, id, body, user) {
   }, { lockKey: "office-stock" });
 }
 
+// Remove an office stock line altogether, even when its pieces have moved on. What is missing from the office is taken back from the hubs
+// (newest delivery first), and where a hub no longer has it, from what its sellers still hold. Pieces sold or damaged, and anything in a closed
+// month, cannot come back: the line then stays at that number. `preview` only says what would happen; `expect` is the preview's `check`.
+async function removeLine(db, rid, body, user) {
+  const pos = require("./pos");
+  const found = await db.get("SELECT id, product_id FROM product_receipts WHERE id = ?", Number(rid));
+  if (!found) throw httpError(404, "That stock line was not found");
+  const plan = async (t) => {
+    const line = await t.get("SELECT id, date, qty FROM product_receipts WHERE id = ?", found.id);
+    if (!line) throw httpError(404, "That stock line was not found");
+    const closed = new Set((await t.all("SELECT period FROM periods WHERE status = 'finalized'")).map((r) => r.period));
+    const isClosed = (d) => closed.has(d.slice(0, 7));
+    if (isClosed(line.date)) throw httpError(409, "That stock line is in a month that is already closed, so it cannot be removed");
+    const pid = found.product_id, key = String(pid);
+    const product = (await t.get("SELECT name FROM products WHERE id = ?", pid)).name;
+    const office = Math.max(0, (await officeStock(t)).get(key)?.left || 0);
+    let need = Math.max(0, line.qty - office);
+    const fromHubs = [], fromSellers = [], pools = new Map(), gave = new Map(), held = new Map();
+    const deliveries = await t.all("SELECT h.id, h.date, h.hub, h.qty, x.name FROM hub_issues h JOIN hubs x ON x.code = h.hub WHERE h.product_id = ? ORDER BY h.date DESC, h.id DESC", pid);
+    for (const h of deliveries) {
+      if (!need) break;
+      if (isClosed(h.date)) continue;
+      const want = Math.min(need, h.qty);
+      if (!pools.has(h.hub)) pools.set(h.hub, Math.max(0, (await pos.poolOf(t, h.hub)).get(key)?.left || 0));
+      let free = pools.get(h.hub);
+      if (free < want) {
+        if (!gave.has(h.hub)) gave.set(h.hub, (await t.all(`SELECT i.id, i.date, i.qty, i.employee_id, s.name FROM stock_issues i JOIN staff s ON s.employee_id = i.employee_id
+          WHERE s.hub = ? AND i.product_id = ? ORDER BY i.date DESC, i.id DESC`, h.hub, pid)).map((r) => ({ ...r, rest: r.qty })));
+        for (const g of gave.get(h.hub)) {
+          if (free >= want) break;
+          if (isClosed(g.date)) continue;
+          if (!held.has(g.employee_id)) held.set(g.employee_id, Math.max(0, (await pos.stockOf(t, g.employee_id, slToday())).get(key)?.left || 0));
+          const k = Math.min(want - free, g.rest, held.get(g.employee_id));
+          if (!k) continue;
+          g.rest -= k; free += k; held.set(g.employee_id, held.get(g.employee_id) - k);
+          fromSellers.push({ id: Number(g.id), seller: g.name, hub: h.name, date: g.date, from: g.qty, take: k, rest: g.rest });
+        }
+      }
+      const take = Math.min(want, free);
+      pools.set(h.hub, free - take);
+      if (!take) continue;
+      need -= take;
+      fromHubs.push({ id: Number(h.id), hub: h.name, date: h.date, from: h.qty, take, rest: h.qty - take });
+    }
+    const stays = need, back = fromHubs.reduce((n, x) => n + x.take, 0);
+    return { id: Number(line.id), product, date: line.date, qty: line.qty, office, stays, from_hubs: fromHubs, from_sellers: fromSellers,
+      check: [line.qty, stays, back, fromSellers.reduce((n, x) => n + x.take, 0)].join(":") };
+  };
+  if (body.preview) return plan(db);
+  return withUser(db, user, async (t) => {
+    const done = await plan(t);
+    if (body.expect !== done.check) throw httpError(409, "The stock has changed since you looked. Press Delete again to see what will happen now");
+    if (done.stays >= done.qty) throw httpError(409, `All ${done.qty} pieces of this line are already sold, damaged or in a closed month, so it cannot be removed`);
+    const set = async (table, x) => (x.rest ? t.run(`UPDATE ${table} SET qty = ? WHERE id = ?`, x.rest, x.id) : t.run(`DELETE FROM ${table} WHERE id = ?`, x.id));
+    // the same delivery to a seller can be listed once only, so `rest` is what is left of it
+    for (const x of done.from_sellers) await set("stock_issues", x);
+    for (const x of done.from_hubs) await set("hub_issues", x);
+    if (done.stays) await t.run("UPDATE product_receipts SET qty = ? WHERE id = ?", done.stays, done.id);
+    else await t.run("DELETE FROM product_receipts WHERE id = ?", done.id);
+    return done;
+  }, { lockKey: "office-stock" });
+}
+
 // Active product names and selling prices for the stock sheets. Anyone who enters data may see these; the purchase price and profit stay admin-only.
 async function names(db) {
   return db.all("SELECT name, list_price FROM products WHERE status = 'active' ORDER BY lower(name)");
@@ -255,4 +318,4 @@ async function profitReport(db, period) {
   return { period, workers_rate: share, rows, totals: { revenue: sum("revenue"), workers: sum("workers"), cost: sum("cost"), profit: sum("profit"), unmatched: rows.filter((r) => !r.matched).length } };
 }
 
-module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock, editStock, setStock };
+module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock, editStock, setStock, removeLine };

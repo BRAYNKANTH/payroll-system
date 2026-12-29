@@ -383,6 +383,10 @@ function createHandler(dbReady) {
     ["GET", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ m }) => products.stockHistory(database, m[1])],
     ["POST", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ user, body, m }) => products.addStock(database, m[1], body, user.username)],
     ["PUT", /^\/api\/products\/(\d+)\/stock$/, "manage_products", ({ user, body, m }) => products.setStock(database, m[1], body, user.username)],
+    ["POST", /^\/api\/product-stock\/(\d+)\/remove$/, "manage_products", ({ user, body, m }) => {
+      if (user.role !== "admin") throw svc.httpError(403, "Only the admin can take stock back from the hubs and sellers");
+      return products.removeLine(database, m[1], body, user.username);
+    }],
     ["PUT", /^\/api\/product-stock\/(\d+)$/, "manage_products", ({ user, body, m }) => products.editStock(database, m[1], body, user.username)],
     ["DELETE", /^\/api\/product-stock\/(\d+)$/, "manage_products", ({ user, m }) => products.removeStock(database, m[1], user.username)],
     ["PUT", /^\/api\/products\/(\d+)$/, "manage_products", ({ user, body, m }) => products.update(database, m[1], body, user.username)],
