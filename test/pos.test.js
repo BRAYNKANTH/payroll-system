@@ -319,3 +319,23 @@ test("a bill saves several products at once, all or nothing", async () => {
   assert.deepEqual(r.state.products.map((p) => [p.name, p.left]), [["Shine", 3], ["Vim", 0]]);
   assert.equal((await d.get("SELECT COUNT(*) AS n FROM daily_log WHERE employee_id = 'D1'")).n, 1);
 });
+
+test("setting the counted office stock changes only the added lines, never what went to a hub", async () => {
+  const { d, shine } = await setup({ hubStock: false });
+  await pos.giveToHub(d, ADMIN, { hub: "H1", lines: [{ product_id: shine, qty: 40 }] });
+  const left = async () => (await products.officeStock(d)).get(String(shine)).left;
+  const start = await left();
+  const plan = await products.setStock(d, shine, { count: 10, preview: true }, "admin");
+  assert.equal(plan.from, start);
+  assert.equal(plan.gone_out, 40);
+  assert.equal(await left(), start, "a preview changes nothing");
+  await products.setStock(d, shine, { count: 10, expect: start }, "admin");
+  assert.equal(await left(), 10);
+  await products.setStock(d, shine, { count: 25 }, "admin");
+  assert.equal(await left(), 25);
+  await products.setStock(d, shine, { count: 0 }, "admin");
+  assert.equal(await left(), 0);
+  assert.equal((await d.get("SELECT SUM(qty) AS n FROM hub_issues")).n * 1, 40);
+  await assert.rejects(() => products.setStock(d, shine, { count: -1 }, "admin"), /whole number/);
+  await assert.rejects(() => products.setStock(d, shine, { count: 5, expect: 99 }, "admin"), /Check the change again/);
+});

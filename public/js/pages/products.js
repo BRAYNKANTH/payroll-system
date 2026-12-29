@@ -106,7 +106,7 @@ export default {
           ${p ? "" : html`<div class="field full"><label for="pf-open">Starting stock in the office (optional)</label><input class="input" id="pf-open" name="open_qty" inputmode="numeric" maxlength="7" placeholder="0"><span class="hint">How many pieces you have now. Today's date is used. You can add more later by editing the product.</span></div>`}
           ${p ? html`<div class="field full"><label for="pf-status">Status</label><select class="input" id="pf-status" name="status"><option value="active">Active</option><option value="inactive" ${p.status === "inactive" ? "selected" : ""}>Inactive</option></select></div>` : ""}
           ${p ? html`<section class="ostock full" aria-label="Stock in the office">
-            <h3>Stock in the office <span class="ostock-now"><b id="os-left">…</b> now</span></h3>
+            <h3>Stock in the office <span class="ostock-now"><b id="os-left">…</b> now <button type="button" class="btn sm" id="os-set" aria-label="Edit the number of pieces in the office">${icon("edit")} Edit</button></span></h3>
             <div class="ostock-form">
               <div class="field"><label for="os-date">Date</label><input class="input" type="date" id="os-date" value="${slToday()}" max="${slToday()}"></div>
               <div class="field"><label for="os-qty">Pieces added</label><input class="input" id="os-qty" inputmode="numeric" maxlength="7" placeholder="0"></div>
@@ -158,8 +158,8 @@ export default {
           const h = await get(`/api/products/${p.id}/stock`);
           $("#os-left", d.panel).textContent = h.left;
           $("#os-list", d.panel).innerHTML = h.receipts.length ? h.receipts.map((r) => html`<li><span><b>+${r.qty}</b> · ${dateText(r.date)}${r.note ? html` · <span class="muted">${r.note}</span>` : ""}</span>
-            <button type="button" class="btn sm" data-ed="${r.id}" data-qty="${r.qty}" data-date="${r.date}" data-note="${(r.note || "").replace(/"/g, "&quot;")}" aria-label="Edit ${r.qty} added on ${dateText(r.date)}">Edit</button>
-            <button type="button" class="mc-x" data-rm="${r.id}" aria-label="Remove ${r.qty} added on ${dateText(r.date)}">${icon("x")}</button></li>`).join("") : `<li class="muted">Nothing added yet.</li>`;
+            <span class="os-acts"><button type="button" class="btn sm" data-ed="${r.id}" data-qty="${r.qty}" data-date="${r.date}" data-note="${(r.note || "").replace(/"/g, "&quot;")}" aria-label="Edit ${r.qty} added on ${dateText(r.date)}">Edit</button>
+            <button type="button" class="btn sm danger-ghost" data-rm="${r.id}" data-qty="${r.qty}" data-date="${r.date}" aria-label="Delete ${r.qty} added on ${dateText(r.date)}">${icon("trash")} Delete</button></span></li>`).join("") : `<li class="muted">Nothing added yet.</li>`;
         };
         drawStock();
         const add = () => busy($("#os-add", d.panel), async () => {
@@ -173,6 +173,32 @@ export default {
           await reload();
         });
         $("#os-add", d.panel).onclick = add;
+        // Edit the total itself: type what is really there, see exactly which lines change, then confirm.
+        $("#os-set", d.panel).onclick = () => {
+          const now = $("#os-left", d.panel).textContent;
+          if (!/^-?\d+$/.test(now)) return;
+          const m = modal({ title: `Edit office stock: ${esc(p.name)}`, body: `<p class="muted" style="margin:0 0 12px">The office shows <b>${now}</b>. Type how many pieces are really there.</p>
+            <div class="field"><label for="ss-qty">Pieces in the office</label><input class="input" id="ss-qty" inputmode="numeric" maxlength="7" value="${now}"></div>`,
+            foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="ss-next">Continue</button>` });
+          $("#ss-qty", m.panel).select();
+          const next = () => busy($("#ss-next", m.panel), async () => {
+            const count = $("#ss-qty", m.panel).value.trim();
+            const plan = await put(`/api/products/${p.id}/stock`, { count, expect: now, preview: true });
+            if (!plan.changes.length) { m.close(); toast("Nothing to change"); return; }
+            const lines = plan.changes.map((c) => c.action === "add" ? `<li>A new line <b>+${c.qty}</b> is added (Stock count correction)</li>`
+              : c.action === "delete" ? `<li>The line <b>+${c.from}</b> of ${dateText(c.date)} is <b>deleted</b></li>`
+              : `<li>The line <b>+${c.from}</b> of ${dateText(c.date)} becomes <b>+${c.qty}</b></li>`).join("");
+            m.close();
+            const ok = await confirmDialog({ title: "These things will be edited", confirmText: "Yes, change it", danger: plan.to < plan.from,
+              message: `Office stock: <b>${plan.from}</b> → <b>${plan.to}</b><ul style="margin:10px 0;padding-left:18px;line-height:1.7">${lines}</ul>${plan.gone_out ? `The ${plan.gone_out} pieces already sent to hubs or marked damaged stay as they are.` : ""}` });
+            if (!ok) return;
+            await put(`/api/products/${p.id}/stock`, { count, expect: plan.from });
+            toast(`Office stock is now ${plan.to}`);
+            await drawStock(); await reload();
+          });
+          $("#ss-next", m.panel).onclick = next;
+          $("#ss-qty", m.panel).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); next(); } });
+        };
         $("#os-qty", d.panel).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
         $("#os-list", d.panel).addEventListener("click", (e) => {
           const b = e.target.closest("[data-ed]"); if (!b) return;
@@ -188,6 +214,7 @@ export default {
         });
         $("#os-list", d.panel).onclick = (e) => busy(e.target.closest("[data-rm]") || e.target, async () => {
           const b = e.target.closest("[data-rm]"); if (!b) return;
+          if (!(await confirmDialog({ title: "Delete this stock line?", message: `The ${Number(b.dataset.qty)} pieces added on ${dateText(b.dataset.date)} come off the office stock of this product.`, confirmText: "Delete", danger: true }))) return;
           await del(`/api/product-stock/${b.dataset.rm}`);
           toast("Stock line removed");
           await drawStock();

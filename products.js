@@ -105,6 +105,45 @@ async function editStock(db, rid, body, user) {
   return { id: r.id, qty, date, note, office_stock: o.left };
 }
 
+// Set what the office actually holds (a counted number). `preview` only says what would change. A higher number adds a correction line;
+// a lower one reduces the added lines, newest first. What was sent to hubs or marked damaged is never touched.
+async function setStock(db, id, body, user) {
+  const p = await db.get("SELECT id, name FROM products WHERE id = ?", Number(id));
+  if (!p) throw httpError(404, "Product not found");
+  const raw = String(body.count ?? "").replace(/,/g, "").trim();
+  const count = Number(raw);
+  if (!raw || !Number.isInteger(count) || count < 0 || count > 1000000) throw httpError(400, "Enter the number of pieces in the office, as a whole number (0 or more)");
+  const plan = async (t) => {
+    const o = (await officeStock(t)).get(String(p.id));
+    if (body.expect !== undefined && Number(body.expect) !== o.left) throw httpError(409, `The office stock is now ${o.left}. Check the change again`);
+    const diff = count - o.left, changes = [];
+    if (diff > 0) changes.push({ action: "add", date: slToday(), qty: diff });
+    if (diff < 0) {
+      const closed = new Set((await t.all("SELECT period FROM periods WHERE status = 'finalized'")).map((r) => r.period));
+      let need = -diff;
+      for (const r of await t.all("SELECT id, date, qty FROM product_receipts WHERE product_id = ? ORDER BY date DESC, id DESC", p.id)) {
+        if (!need) break;
+        if (closed.has(r.date.slice(0, 7))) continue;
+        const take = Math.min(need, r.qty);
+        need -= take;
+        changes.push(take === r.qty ? { action: "delete", id: Number(r.id), date: r.date, from: r.qty } : { action: "change", id: Number(r.id), date: r.date, from: r.qty, qty: r.qty - take });
+      }
+      if (need) throw httpError(409, `Some of this stock was added in a month that is already closed, so the office can go down to ${count + need} at the least`);
+    }
+    return { product: p.name, from: o.left, to: count, gone_out: o.sent + o.damaged, changes };
+  };
+  if (body.preview) return plan(db);
+  return withUser(db, user, async (t) => {
+    const done = await plan(t);
+    for (const c of done.changes) {
+      if (c.action === "add") await t.run("INSERT INTO product_receipts (date, product_id, qty, note, created_by) VALUES (?,?,?,?,?)", c.date, p.id, c.qty, "Stock count correction", user);
+      else if (c.action === "delete") await t.run("DELETE FROM product_receipts WHERE id = ?", c.id);
+      else await t.run("UPDATE product_receipts SET qty = ? WHERE id = ?", c.qty, c.id);
+    }
+    return done;
+  }, { lockKey: "office-stock" });
+}
+
 // Active product names and selling prices for the stock sheets. Anyone who enters data may see these; the purchase price and profit stay admin-only.
 async function names(db) {
   return db.all("SELECT name, list_price FROM products WHERE status = 'active' ORDER BY lower(name)");
@@ -216,4 +255,4 @@ async function profitReport(db, period) {
   return { period, workers_rate: share, rows, totals: { revenue: sum("revenue"), workers: sum("workers"), cost: sum("cost"), profit: sum("profit"), unmatched: rows.filter((r) => !r.matched).length } };
 }
 
-module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock, editStock };
+module.exports = { list, names, create, update, remove, usage, profitReport, economics, officeStock, addStock, stockHistory, removeStock, editStock, setStock };

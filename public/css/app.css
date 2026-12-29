@@ -3268,3 +3268,7 @@ html.fx .org-toggle { animation: none; }
 .vrow .vf.grow { grid-column: 1 / -1; }
 .si-table td:first-child b { overflow-wrap: break-word; }
 .si-table td:first-child, .si-table th:first-child { min-width: 190px; }
+
+.os-acts { display: flex; gap: 8px; flex: none; }
+.os-acts .btn { min-height: 44px; }
+.ostock-now .btn { min-height: 44px; margin-left: 10px; vertical-align: middle; }
