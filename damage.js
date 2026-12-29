@@ -24,7 +24,7 @@ async function available(db, { kind, hub, employee_id, product_id, date }) {
 
 function allowed(user, kind) {
   if (kind === "office") { if (user.hub) throw httpError(403, "Damaged stock in the office is recorded by the admin"); return; }
-  if (!user.hub) throw httpError(403, "Damaged stock in a hub or with a seller is recorded by the hub's coacher");
+  if (!user.hub && user.role !== "admin") throw httpError(403, "Damaged stock in a hub or with a seller is recorded by the hub's coacher");
 }
 
 async function record(db, user, body) {
@@ -43,12 +43,13 @@ async function record(db, user, body) {
   const note = String(body.note || "").trim().slice(0, 200) || null;
   let hub = null, employee = null;
   if (kind === "hub") {
-    hub = user.hub;
+    hub = user.hub || String(body.hub || ""); // the admin names the hub
+    if (!hub) throw httpError(400, "Choose the hub");
     if (body.hub && String(body.hub) !== hub) throw httpError(403, "Outside your hub");
   } else if (kind === "seller") {
     const s = await db.get("SELECT employee_id, name, hub FROM staff WHERE employee_id = ?", String(body.employee_id || ""));
     if (!s) throw httpError(400, "Choose the seller whose stock it was");
-    if (s.hub !== user.hub) throw httpError(403, "Outside your hub");
+    if (user.hub && s.hub !== user.hub) throw httpError(403, "Outside your hub");
     employee = s.employee_id; hub = s.hub;
   }
   return withUser(db, user.username, async (t) => {
@@ -112,15 +113,15 @@ async function list(db, user, { period, hub } = {}) {
 }
 
 // What can be marked damaged right now, for the form: the products held in that stock, and how many pieces.
-async function held(db, user, { kind, employee_id, date }) {
+async function held(db, user, { kind, employee_id, date, hub: asked }) {
   if (!["office", "hub", "seller"].includes(kind)) throw httpError(400, "Choose where the damaged pieces are");
   allowed(user, kind);
   const day = String(date || sales.today());
   let hub = null;
-  if (kind === "hub") hub = user.hub;
+  if (kind === "hub") { hub = user.hub || asked; if (!hub) throw httpError(400, "Choose the hub"); }
   if (kind === "seller") {
     const s = await db.get("SELECT employee_id, hub FROM staff WHERE employee_id = ?", String(employee_id || ""));
-    if (!s || s.hub !== user.hub) throw httpError(400, "Choose a seller of your hub");
+    if (!s || (user.hub && s.hub !== user.hub)) throw httpError(400, "Choose a seller of your hub");
     hub = s.hub;
   }
   const list = await db.all("SELECT id, name, cost_price FROM products ORDER BY lower(name)");

@@ -153,7 +153,7 @@ test("HTTP: only the hub's coacher gives stock out; a manager (even one tagged a
     assert.equal((await give("man1", "D1")).status, 403, "a plain manager cannot");
     await svc.updateEntry(d, "staff", "M1", { stock_keeper: true }, "owner");
     assert.equal((await give("man1", "D3")).status, 403, "the old stock keeper tag changes nothing");
-    assert.equal((await give("owner", "D3")).status, 403, "the office does not give stock out either: only the hub's coacher");
+    assert.equal((await give("owner", "D3")).status, 200, "the admin may give stock out in any hub, like its coacher");
     const morning = (await call("coach", "GET", "/api/stock-issues")).json;
     assert.deepEqual(morning.sellers.map((s) => s.employee_id).sort(), ["D1", "D2", "D3", "M1", "M2", "PM1"], "everyone who sells in the hub: the sellers, the managers and the promoting manager (he sells sometimes)");
     assert.equal((await call("man1", "GET", "/api/stock-issues")).status, 403);

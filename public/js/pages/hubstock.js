@@ -41,7 +41,7 @@ export default {
     ]);
     const hubs = state.hubs.filter((h) => !scopeHub() || h.code === scopeHub());
     const hubName = (c) => state.hubs.find((h) => h.code === c)?.name || c;
-    const editable = can("enter_data") && !locked && !!state.user.hub; // the hub's coacher counts; the office looks
+    const editable = can("enter_data") && !locked && (!!state.user.hub || state.user.role === "admin"); // the hub's coacher counts; the office looks
 
     el.innerHTML = html`<div class="hubsheet-page">
       <div class="page-head">
@@ -50,7 +50,7 @@ export default {
           <button type="button" class="btn" id="carry">${icon("copy")} Open from last month's count</button>
           <button type="button" class="btn" id="add" ${hubs.length ? "" : "disabled"}>${icon("plus")} Add product</button>` : ""}</div>
       </div>
-      ${locked ? lockedBanner(state.period) : !state.user.hub ? readOnlyBanner("View only. The hub's coacher takes the count; here you check it.") : ""}
+      ${locked ? lockedBanner(state.period) : !editable && !state.user.hub ? readOnlyBanner("View only. The hub's coacher takes the count; here you check it.") : ""}
       ${productList(catalogue)}
       <div class="card">${lines.length && !isPhone() ? html`<div class="card-head">${findBox("Search hub stock", "Search hub or product")}<span class="muted" id="find-count"></span></div>` : ""}
         <div class="card-body flush" id="grid"></div>

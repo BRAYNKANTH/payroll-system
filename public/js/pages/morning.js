@@ -19,13 +19,13 @@ export default {
     const d = await get("/api/stock-issues" + qs({ date: day, hub: scopeHub() }));
     const hubName = (c) => state.hubs.find((h) => h.code === c)?.name || c;
     const isToday = day === today;
-    const canGive = !(can("manage_products") && !state.user.hub) && day <= today && day >= shift(today, -3);
+    const canGive = (state.user.role === "admin" ? !!scopeHub() : !!state.user.hub) && day <= today && day >= shift(today, -3);
     const givenTotal = d.sellers.reduce((t, s) => t + s.given.reduce((n, g) => n + g.qty, 0), 0);
-    const overview0 = () => can("manage_products") && !state.user.hub;
+    const overview0 = () => can("manage_products") && !state.user.hub && !(state.user.role === "admin" && scopeHub());
     const without = d.sellers.filter((s) => !(s.left || []).length).length;
     const hubEmpty = !overview0() && Object.values(d.pools).every((list) => list.every((p) => p.left === 0));
     // The admin does not hand stock to sellers: the admin sees each hub with its coacher and what it holds. The coacher gives it out.
-    const overview = can("manage_products") && !state.user.hub;
+    const overview = overview0(); // the admin inside a hub works like its coacher
     const tm = new Map();
     for (const x of d.sellers) { const t = x.team || { id: "none", title: "Sellers", sub: "", order: 2 }; if (!tm.has(t.id)) tm.set(t.id, { ...t, people: [] }); tm.get(t.id).people.push(x); }
     const teams = [...tm.values()].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));

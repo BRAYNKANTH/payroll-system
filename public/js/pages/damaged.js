@@ -31,7 +31,7 @@ export default {
           <td>${KIND[e.kind]}${e.kind !== "office" ? html` · ${e.hub_name || e.hub}` : ""}${e.seller_name ? html`<div class="faint text-sm">${e.seller_name}</div>` : ""}</td>
           <td><b>${e.product}</b>${e.note ? html`<div class="faint text-sm">${e.note}</div>` : ""}</td>
           <td class="r">${e.qty}</td><td>${e.reason}</td><td class="r neg">${money(e.cost)}</td>
-          <td class="r">${canRecord && ((e.kind === "office") === !isCoacher) ? html`<button type="button" class="btn sm" data-edit-dm="${e.id}" aria-label="Edit the record of ${e.qty} ${e.product}">Edit</button> <button type="button" class="btn sm" data-undo="${e.id}" aria-label="Remove the record of ${e.qty} ${e.product}">Put back</button>` : ""}</td></tr>`)}</tbody></table></div></div>`
+          <td class="r">${canRecord && (state.user.role === "admin" || (e.kind === "office") === !isCoacher) ? html`<button type="button" class="btn sm" data-edit-dm="${e.id}" aria-label="Edit the record of ${e.qty} ${e.product}">Edit</button> <button type="button" class="btn sm" data-undo="${e.id}" aria-label="Remove the record of ${e.qty} ${e.product}">Put back</button>` : ""}</td></tr>`)}</tbody></table></div></div>`
         : html`<div class="card">${emptyState("Nothing damaged this month", canRecord ? "Press Record damaged when pieces are broken, expired or leaked." : "Damaged pieces appear here when they are recorded.", "box")}</div>`}`.toString();
 
     $$("[data-edit-dm]", el).forEach((b) => (b.onclick = () => {
@@ -52,11 +52,13 @@ export default {
 
 async function record(done) {
   const isCoacher = !!state.user.hub;
+  const isAdmin = state.user.role === "admin";
+  const hub = state.user.hub || (isAdmin ? scopeHub() || "" : ""); // the admin records in the hub they are looking at
   let sellers = [];
-  if (isCoacher) {
-    try { sellers = (await get("/api/stock-issues" + qs({ date: today(), hub: state.user.hub }))).sellers || []; } catch { /* the seller choice stays empty */ }
+  if (hub) {
+    try { sellers = (await get("/api/stock-issues" + qs({ date: today(), hub }))).sellers || []; } catch { /* the seller choice stays empty */ }
   }
-  const kinds = isCoacher ? [["hub", "In the hub"], ["seller", "With a seller"]] : [["office", "In the office"]];
+  const kinds = [...(isCoacher ? [] : [["office", "In the office"]]), ...(hub ? [["hub", "In the hub"], ["seller", "With a seller"]] : [])];
   const dr = drawer({
     title: "Record damaged stock",
     body: `<div class="field"><label for="dm-kind">Where were they</label><select class="input" id="dm-kind">${kinds.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
@@ -75,14 +77,14 @@ async function record(done) {
     $("#dm-sel-row", P).hidden = k !== "seller";
     $("#dm-prod", P).innerHTML = `<option value="">Choose a product</option>`; $("#dm-left", P).textContent = "";
     if (k === "seller" && !emp) return;
-    items = await get("/api/damaged/held" + qs({ kind: k, employee_id: emp, date: $("#dm-date", P).value }));
+    items = await get("/api/damaged/held" + qs({ kind: k, hub, employee_id: emp, date: $("#dm-date", P).value }));
     $("#dm-prod", P).innerHTML = `<option value="">${items.length ? "Choose a product" : "Nothing is held there"}</option>` + items.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
   };
   $("#dm-kind", P).onchange = load; $("#dm-sel", P).onchange = load; $("#dm-date", P).onchange = load;
   $("#dm-prod", P).onchange = () => { const p = items.find((x) => String(x.id) === $("#dm-prod", P).value); $("#dm-left", P).textContent = p ? `${p.left} pieces held there` : ""; };
   load();
   $("#dm-save", P).onclick = (e) => busy(e.currentTarget, async () => {
-    await post("/api/damaged", { kind: kind(), employee_id: $("#dm-sel", P).value, product_id: $("#dm-prod", P).value, qty: $("#dm-qty", P).value.replace(/,/g, ""),
+    await post("/api/damaged", { kind: kind(), hub: kind() === "hub" ? hub : undefined, employee_id: $("#dm-sel", P).value, product_id: $("#dm-prod", P).value, qty: $("#dm-qty", P).value.replace(/,/g, ""),
       reason: $("#dm-reason", P).value, date: $("#dm-date", P).value, note: $("#dm-note", P).value });
     toast("Damaged stock recorded"); dr.close(); done();
   });

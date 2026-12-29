@@ -48,7 +48,7 @@ export default {
     ]);
     const guys = staff.filter((s) => s.role === "guy");
     const names = Object.fromEntries(guys.map((g) => [g.employee_id, g.name]));
-    const editable = can("enter_data") && !locked && !!state.user.hub; // the hub's coacher counts; the office looks
+    const editable = can("enter_data") && !locked && (!!state.user.hub || state.user.role === "admin"); // the hub's coacher counts; the office looks
     const threshold = Number(state.settings.stock_shortfall_threshold || 0);
 
     el.innerHTML = html`<div class="stockc-page">
@@ -58,7 +58,7 @@ export default {
           <button type="button" class="btn" id="carry" aria-label="Carry over from last month">${icon("copy")} Carry over<span class="lbl-long"> from last month</span></button>
           <button type="button" class="btn" id="add">${icon("plus")} Add line</button>` : ""}</div>
       </div>
-      ${locked ? lockedBanner(state.period) : !state.user.hub ? readOnlyBanner("View only. The hub's coacher takes the count; here you check it.") : ""}
+      ${locked ? lockedBanner(state.period) : !editable && !state.user.hub ? readOnlyBanner("View only. The hub's coacher takes the count; here you check it.") : ""}
       ${productList(catalogue)}
       <div class="card">${lines.length && !isPhone() ? html`<div class="card-head">${findBox("Search stock lines", "Search person or product")}<span class="muted" id="find-count"></span></div>` : ""}
         <div class="card-body flush" id="grid"></div>

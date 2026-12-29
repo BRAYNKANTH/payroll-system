@@ -36,7 +36,7 @@ const BASE_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "
 const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "font-src 'self'; img-src 'self' data:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'";
 // Stock is managed only by a hub's own coacher: returns that hub, or refuses (the office and everyone else only look).
-const coacherOnly = (user) => { if (!user.hub) throw svc.httpError(403, "Stock is managed by each hub's coacher"); return user.hub; };
+const coacherOnly = (user) => { if (user.hub) return user.hub; if (user.role === "admin") return undefined; throw svc.httpError(403, "Stock is managed by each hub's coacher"); }; // the admin may act in any hub
 const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'";
 const recovery = require("./recovery");
 
@@ -263,7 +263,7 @@ function createHandler(dbReady) {
     ["PUT", /^\/api\/hub-stock\/(\d+)$/, "manage_products", ({ user, m, body }) => pos.editHubIssue(database, user, m[1], body)],
     // Damaged stock: the admin records the office's, the hub's coacher records a hub's and a seller's.
     ["GET", /^\/api\/damaged$/, ["read", "stock"], ({ user, q }) => damage.list(database, user, { period: q.get("period") || undefined, hub: q.get("hub") || undefined })],
-    ["GET", /^\/api\/damaged\/held$/, ["stock", "manage_products"], ({ user, q }) => damage.held(database, user, { kind: q.get("kind"), employee_id: q.get("employee_id") || undefined, date: q.get("date") || undefined })],
+    ["GET", /^\/api\/damaged\/held$/, ["stock", "manage_products"], ({ user, q }) => damage.held(database, user, { kind: q.get("kind"), hub: q.get("hub") || undefined, employee_id: q.get("employee_id") || undefined, date: q.get("date") || undefined })],
     ["POST", /^\/api\/damaged$/, ["stock", "manage_products"], ({ user, body }) => damage.record(database, user, body)],
     ["PUT", /^\/api\/damaged\/(\d+)$/, ["stock", "manage_products"], ({ user, body, m }) => damage.edit(database, user, m[1], body)],
     ["DELETE", /^\/api\/damaged\/(\d+)$/, ["stock", "manage_products"], ({ user, m }) => damage.remove(database, user, m[1])],
